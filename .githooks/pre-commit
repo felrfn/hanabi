@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Hanabi repository guard. Only reviewed source and documentation paths may be
+# committed. Runtime data, secrets, large blobs, and build artifacts are blocked.
+
+allowed_dirs=(
+  ".github/"
+  ".githooks/"
+  "cmd/"
+  "docker/"
+  "docs/"
+  "graphql/"
+  "internal/"
+  "pkg/"
+  "scripts/"
+  "ui/"
+)
+
+allowed_root=(
+  ".dockerignore"
+  ".env.example"
+  ".gitattributes"
+  ".gitignore"
+  ".golangci.yml"
+  ".mockery.yml"
+  "CHANGELOG.md"
+  "LICENSE"
+  "Makefile"
+  "README.md"
+  "config.example.yaml"
+  "go.mod"
+  "go.sum"
+  "gqlgen.yml"
+  "tools.go"
+)
+
+is_allowed() {
+  local p="$1"
+  local f d
+  if [[ "$p" == LICENSE.* ]]; then
+    return 0
+  fi
+  for f in "${allowed_root[@]}"; do
+    if [[ "$p" == "$f" ]]; then
+      return 0
+    fi
+  done
+  for d in "${allowed_dirs[@]}"; do
+    if [[ "$p" == "$d"* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+secret_pattern='-----BEGIN [A-Z ]*PRIVATE KEY-----|(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{35}'
+
+fail=0
+while IFS= read -r -d '' path; do
+  base="${path##*/}"
+  base_lower="${base,,}"
+  path_lower="${path,,}"
+  reason=""
+
+  case "$path_lower" in
+    hanabi-data/*|hanabi-dev-data/*|data/*|media/*|backups/*|logs/*|node_modules/*|*/node_modules/*|ui/build/*|ui/dist/*|ui/test-results/*|ui/playwright-report/*|ui/blob-report/*|*/test-results/*|*/playwright-report/*|*/blob-report/*|playwright/.cache/*)
+      reason="path runtime atau artefak terlarang"
+      ;;
+  esac
+
+  case "$base_lower" in
+    *.db|*.db-wal|*.db-shm|*.sqlite|*.sqlite3|*.sqlite-wal|*.sqlite-shm|*-wal|*-shm|*.key|*.pem|*.p12|*.pfx|*.log|*.test|*.out|*.coverprofile|*.tsbuildinfo|hanabi|hanabi.exe|config.yaml|config.local.yaml|credential.key|thumbs.db|.ds_store)
+      reason="${reason:-nama atau ekstensi file terlarang}"
+      ;;
+    .env|.env.*)
+      if [[ "$base_lower" != ".env.example" ]]; then
+        reason="${reason:-file environment terlarang}"
+      fi
+      ;;
+  esac
+
+  if [[ -z "$reason" ]] && ! is_allowed "$path"; then
+    reason="path di luar allowlist repositori"
+  fi
+
+  if [[ -z "$reason" ]]; then
+    size=$(git cat-file -s ":$path" 2>/dev/null || echo 0)
+    if [[ "$size" -gt 2097152 ]]; then
+      reason="ukuran file melebihi 2 MB"
+    fi
+  fi
+
+  if [[ -z "$reason" ]] && git cat-file -p ":$path" 2>/dev/null | grep -IE -- "$secret_pattern" >/dev/null; then
+    reason="terdeteksi pola secret"
+  fi
+
+  if [[ -n "$reason" ]]; then
+    printf 'DITOLAK: %s (%s)\n' "$path" "$reason" >&2
+    fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [[ "$fail" -ne 0 ]]; then
+  cat >&2 <<'EOF'
+
+Commit dibatalkan oleh guard repositori Hanabi.
+Jangan tambahkan database, media, config asli, master key, backup, log, atau binary ke Git.
+Jika file source baru memang disengaja, perbarui allowlist di .githooks/pre-commit.
+EOF
+  exit 1
+fi

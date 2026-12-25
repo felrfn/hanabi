@@ -1,0 +1,58 @@
+# Local workspace artifacts
+.tools/
+
+# Runtime data, backups, and local configuration
+hanabi-data/
+hanabi-dev-data/
+data/
+media/
+backups/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*-wal
+*-shm
+.env
+.env.*
+!.env.example
+config.yaml
+config.local.yaml
+credential.key
+credential*.key
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+
+# Build output and binaries
+/hanabi
+/hanabi.exe
+/bin/
+/dist/
+/build/
+ui/build/
+ui/dist/
+ui/node_modules/
+ui/.vite/
+node_modules/
+coverage/
+*.test
+*.out
+*.coverprofile
+*.tsbuildinfo
+
+# Test artifacts
+ui/test-results/
+ui/playwright-report/
+ui/blob-report/
+playwright/.cache/
+
+# Editor and OS artifacts
+.DS_Store
+Thumbs.db

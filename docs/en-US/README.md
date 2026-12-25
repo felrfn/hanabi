@@ -1,0 +1,18 @@
+# Hanabi Documentation
+
+This is the English (US) documentation source. When a translation differs from this directory, the English source is authoritative.
+
+## Guides
+
+- [Overview](overview.md): product scope, concepts, and the main workflow.
+- [Architecture](architecture.md): stack, storage, runtime, and localization.
+- [Backup and restore](operations/backup-restore.md): database snapshots, media, and credential keys.
+
+## Contributing
+
+- [Documentation contributions](contributing/documentation.md): structure, style, and adding a documentation language.
+- [UI translations](contributing/translations.md): adding or updating an interface language.
+
+## Other languages
+
+The language index is in [`docs/README.md`](../README.md).
