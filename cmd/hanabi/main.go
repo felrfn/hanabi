@@ -49,6 +49,8 @@ func run(args []string) error {
 		return runBackup(rest)
 	case "restore":
 		return runRestore(rest)
+	case "admin":
+		return runAdmin(rest)
 	case "version":
 		fmt.Printf("hanabi %s %s\n", build.Version, build.GitHash)
 		return nil
@@ -61,7 +63,7 @@ func run(args []string) error {
 }
 
 func printUsage() {
-	fmt.Println("Usage: hanabi <serve|migrate|backup|restore|version> [flags]")
+	fmt.Println("Usage: hanabi <serve|migrate|backup|restore|admin|version> [flags]")
 }
 
 func runServe(args []string) error {
@@ -90,6 +92,9 @@ func runServe(args []string) error {
 	defer store.Close()
 
 	setupSvc := setup.NewService(store, setupToken)
+	if err := seedDevelopmentAdmin(setupSvc, cfg, setupToken); err != nil {
+		return err
+	}
 	authSvc := auth.NewService(store)
 	sessions := auth.NewSessionManager(secret, cfg.SecureCookies)
 	server := api.NewServer(cfg, store, setupSvc, authSvc, sessions, web.New(), build.Version)
@@ -186,6 +191,38 @@ func backupDatabase(cfg config.Config, output string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return backup.Snapshot(ctx, db, output)
+}
+
+func seedDevelopmentAdmin(setupSvc *setup.Service, cfg config.Config, setupToken string) error {
+	if os.Getenv("HANABI_DEV_SEED") != "true" {
+		return nil
+	}
+	username := os.Getenv("HANABI_DEV_ADMIN_USERNAME")
+	if username == "" {
+		username = "dev"
+	}
+	password := os.Getenv("HANABI_DEV_ADMIN_PASSWORD")
+	if password == "" {
+		password = "hanabi-dev-password"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err := setupSvc.Setup(ctx, setup.Request{
+		Token:             setupToken,
+		WorkspaceName:     "Hanabi Dev",
+		Username:          username,
+		Password:          password,
+		MediaRoot:         cfg.MediaRoot,
+		CredentialKeyFile: cfg.CredentialKeyFile,
+	})
+	if errors.Is(err, setup.ErrAlreadySetup) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("seed development admin: %w", err)
+	}
+	log.Printf("development admin seeded: username=%s", username)
+	return nil
 }
 
 func sqlxOpenReadWrite(path string) (*sql.DB, error) {

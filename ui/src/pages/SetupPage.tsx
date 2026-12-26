@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -30,6 +30,7 @@ export function SetupPage() {
   const intl = useIntl();
   const errorMessage = useErrorMessage();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const status = useQuery({
     queryKey: ["setup-status"],
     queryFn: () => apiFetch<SetupStatus>("/api/v1/setup/status"),
@@ -49,8 +50,8 @@ export function SetupPage() {
   const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
-    if (status.data?.configured) navigate("/login", { replace: true });
-  }, [navigate, status.data]);
+    if (status.data?.configured && !result) navigate("/login", { replace: true });
+  }, [navigate, result, status.data]);
 
   useEffect(() => {
     if (!status.data || status.data.configured) return;
@@ -65,7 +66,10 @@ export function SetupPage() {
   const mutation = useMutation({
     mutationFn: (payload: Record<string, string>) =>
       apiJSON<SetupResult>("/api/v1/setup", "POST", payload, { skipCsrf: true }),
-    onSuccess: (data) => setResult(data),
+    onSuccess: (data) => {
+      setResult(data);
+      queryClient.setQueryData(["setup-status"], { configured: true });
+    },
   });
 
   const update = (key: keyof typeof form, value: string) =>

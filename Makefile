@@ -40,8 +40,8 @@ test:
 it:
 	CGO_ENABLED=1 go test ./...
 
-e2e:
-	@echo "E2E tests are introduced with the publishing workflow."
+e2e: build
+	pnpm --dir ui e2e
 
 e2e-docker:
 	docker build -f docker/build/Dockerfile -t hanabi:test .

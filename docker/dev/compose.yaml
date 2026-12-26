@@ -17,6 +17,9 @@ services:
       HANABI_MEDIA_ROOT: /var/lib/hanabi/media
       HANABI_CREDENTIAL_KEY: /etc/hanabi/credential.key
       HANABI_SETUP_TOKEN: ${HANABI_DEV_SETUP_TOKEN:-hanabi-dev-setup-token}
+      HANABI_DEV_SEED: "true"
+      HANABI_DEV_ADMIN_USERNAME: ${HANABI_DEV_ADMIN_USERNAME:-dev}
+      HANABI_DEV_ADMIN_PASSWORD: ${HANABI_DEV_ADMIN_PASSWORD:-hanabi-dev-password}
     volumes:
       - hanabi-dev-data:/var/lib/hanabi
       - hanabi-dev-config:/etc/hanabi

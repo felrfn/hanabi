@@ -71,6 +71,16 @@ func (s *Store) AdminByUsername(ctx context.Context, username string) (models.Ad
 	return admin, err
 }
 
+func (s *Store) FirstAdmin(ctx context.Context) (models.Admin, error) {
+	var admin models.Admin
+	err := s.Read.GetContext(ctx, &admin,
+		`SELECT id, workspace_id, username, password_hash FROM admins ORDER BY created_at LIMIT 1`)
+	if errors.Is(err, sql.ErrNoRows) {
+		return admin, ErrNotFound
+	}
+	return admin, err
+}
+
 func (s *Store) AdminByID(ctx context.Context, id string) (models.Admin, error) {
 	var admin models.Admin
 	err := s.Read.GetContext(ctx, &admin,

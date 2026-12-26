@@ -4,7 +4,7 @@ import { Alert, Button, Form } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { useNavigate } from "react-router-dom";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
-import { ApiError, apiJSON, getSession, setCsrfToken } from "src/core/api";
+import { ApiError, apiFetch, apiJSON, getSession, setCsrfToken } from "src/core/api";
 import { useErrorMessage } from "src/core/i18n";
 
 type LoginResult = { authenticated: true; username: string; csrf_token: string };
@@ -15,12 +15,20 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: getSession });
+  const setupStatus = useQuery({
+    queryKey: ["setup-status"],
+    queryFn: () => apiFetch<{ configured: boolean }>("/api/v1/setup/status"),
+  });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
   useEffect(() => {
     if (session.data?.authenticated) navigate("/", { replace: true });
   }, [navigate, session.data]);
+
+  useEffect(() => {
+    if (setupStatus.data?.configured === false) navigate("/setup", { replace: true });
+  }, [navigate, setupStatus.data]);
 
   const mutation = useMutation({
     mutationFn: () => apiJSON<LoginResult>("/api/v1/auth/login", "POST", { username, password }),
