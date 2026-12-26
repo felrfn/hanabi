@@ -1,0 +1,167 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/felrfn/hanabi/pkg/auth"
+	"github.com/felrfn/hanabi/pkg/backup"
+)
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	workspaceName, err := s.store.WorkspaceName(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load workspace")
+		return
+	}
+	settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load settings")
+		return
+	}
+	keyAvailable := false
+	if _, err := os.Stat(s.cfg.CredentialKeyFile); err == nil {
+		keyAvailable = true
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workspace": map[string]any{"name": workspaceName},
+		"admin":     map[string]any{"username": admin.Username},
+		"settings": map[string]any{
+			"media_root":            settings.MediaRoot,
+			"max_upload_bytes":      settings.MaxUploadBytes,
+			"allowed_mime_types":    settings.AllowedMIMETypes,
+			"upload_interval_unit":  settings.UploadIntervalUnit,
+			"upload_interval_value": settings.UploadIntervalValue,
+			"update_check_enabled":  settings.UpdateCheckEnabled,
+		},
+		"locations": map[string]any{
+			"data_dir":            s.cfg.DataDir,
+			"config_dir":          s.cfg.ConfigDir,
+			"database_path":       s.cfg.DatabasePath,
+			"media_root":          settings.MediaRoot,
+			"credential_key_file": s.cfg.CredentialKeyFile,
+		},
+		"credential_key": map[string]any{
+			"available": keyAvailable,
+			"path":      s.cfg.CredentialKeyFile,
+		},
+		"version": s.version,
+	})
+}
+
+func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req struct {
+		WorkspaceName *string `json:"workspace_name"`
+		Username      *string `json:"username"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	now := time.Now()
+	changes := map[string]any{}
+	if req.WorkspaceName != nil {
+		name := strings.TrimSpace(*req.WorkspaceName)
+		if name == "" || len(name) > 120 {
+			writeError(w, http.StatusBadRequest, "invalid_workspace_name", "workspace name must be 1 to 120 characters")
+			return
+		}
+		if err := s.store.UpdateWorkspaceName(r.Context(), admin.WorkspaceID, name, now); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to update workspace")
+			return
+		}
+		changes["workspace_name"] = name
+	}
+	if req.Username != nil {
+		username := strings.TrimSpace(*req.Username)
+		if username == "" || len(username) > 64 {
+			writeError(w, http.StatusBadRequest, "invalid_username", "username must be 1 to 64 characters")
+			return
+		}
+		if err := s.store.UpdateAdminUsername(r.Context(), admin.ID, username, now); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+				writeError(w, http.StatusConflict, "username_taken", "username is already in use")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to update username")
+			return
+		}
+		if err := s.sessions.UpdateUsername(w, r, username); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to refresh session")
+			return
+		}
+		admin.Username = username
+		changes["username"] = username
+	}
+	if len(changes) > 0 {
+		_ = s.store.LogActivity(r.Context(), admin.WorkspaceID, admin.Username, "settings.updated", "workspace", admin.WorkspaceID, changes)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	err := s.auth.ChangePassword(r.Context(), admin, req.CurrentPassword, req.NewPassword)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"saved": true})
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(w, http.StatusBadRequest, "invalid_current_password", "current password is incorrect")
+	case strings.Contains(err.Error(), "at least 8"):
+		writeError(w, http.StatusBadRequest, "password_too_short", "password must be at least 8 characters")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to change password")
+	}
+}
+
+func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
+	_, _, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	tmpDir, err := os.MkdirTemp("", "hanabi-backup-download-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to prepare backup")
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+	name := backup.FileName(time.Now())
+	dest := filepath.Join(tmpDir, name)
+	if err := backup.Snapshot(r.Context(), s.store.Write.DB, dest); err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_failed", "failed to create database backup")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, dest)
+}

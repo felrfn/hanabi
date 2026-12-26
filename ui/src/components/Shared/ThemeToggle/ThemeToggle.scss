@@ -1,0 +1,96 @@
+.hb-theme-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  height: 44px;
+  justify-content: center;
+  padding: 0 4px;
+  width: 88px;
+
+  &:focus-visible {
+    outline: 2px solid var(--hb-accent);
+    outline-offset: 2px;
+  }
+
+  &__track {
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.18);
+    display: block;
+    height: 32px;
+    overflow: hidden;
+    transition: box-shadow 140ms ease;
+    width: 80px;
+  }
+
+  &__art {
+    display: block;
+    height: 32px;
+    width: 80px;
+  }
+
+  &__sky-light {
+    fill: #60a5fa;
+    opacity: 1;
+    transition: opacity 160ms ease;
+  }
+
+  &__sky-dark {
+    fill: #0f172a;
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+
+  &__day {
+    opacity: 1;
+    transform: translateX(0);
+    transition:
+      opacity 160ms ease,
+      transform 180ms ease;
+  }
+
+  &__night {
+    opacity: 0;
+    transform: translateX(14px);
+    transition:
+      opacity 160ms ease,
+      transform 180ms ease;
+  }
+
+  &.is-dark {
+    .hb-theme-toggle__sky-light {
+      opacity: 0;
+    }
+
+    .hb-theme-toggle__sky-dark {
+      opacity: 1;
+    }
+
+    .hb-theme-toggle__day {
+      opacity: 0;
+      transform: translateX(-14px);
+    }
+
+    .hb-theme-toggle__night {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-theme-toggle,
+  .hb-theme-toggle .hb-theme-toggle__track,
+  .hb-theme-toggle .hb-theme-toggle__sky-light,
+  .hb-theme-toggle .hb-theme-toggle__sky-dark,
+  .hb-theme-toggle .hb-theme-toggle__day,
+  .hb-theme-toggle .hb-theme-toggle__night,
+  .hb-theme-toggle.is-dark .hb-theme-toggle__sky-light,
+  .hb-theme-toggle.is-dark .hb-theme-toggle__sky-dark,
+  .hb-theme-toggle.is-dark .hb-theme-toggle__day,
+  .hb-theme-toggle.is-dark .hb-theme-toggle__night {
+    transition: none;
+  }
+}

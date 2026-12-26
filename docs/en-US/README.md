@@ -6,6 +6,7 @@ This is the English (US) documentation source. When a translation differs from t
 
 - [Overview](overview.md): product scope, concepts, and the main workflow.
 - [Architecture](architecture.md): stack, storage, runtime, and localization.
+- [Development](development.md): local setup, validation, and development container.
 - [Backup and restore](operations/backup-restore.md): database snapshots, media, and credential keys.
 
 ## Contributing

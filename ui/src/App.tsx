@@ -1,7 +1,57 @@
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { getSession } from "src/core/api";
+import { LocaleProvider } from "src/core/i18n";
+import { ThemeProvider } from "src/core/theme";
+import { AppShell } from "src/layouts/AppShell";
+import { DashboardPage } from "src/pages/DashboardPage";
+import { LoginPage } from "src/pages/LoginPage";
+import { PlaceholderPage } from "src/pages/PlaceholderPage";
+import { SettingsPage } from "src/pages/SettingsPage";
+import { SetupPage } from "src/pages/SetupPage";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function ProtectedRoute() {
+  const session = useQuery({ queryKey: ["session"], queryFn: getSession });
+  if (session.isLoading) return <main className="hb-auth-page">Loading...</main>;
+  if (!session.data?.authenticated) return <Navigate to="/login" replace />;
+  return <Outlet />;
+}
+
 export function App() {
   return (
-    <main>
-      <h1>Hanabi</h1>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <LocaleProvider>
+        <ThemeProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/setup" element={<SetupPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route element={<ProtectedRoute />}>
+                <Route element={<AppShell />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="content" element={<PlaceholderPage />} />
+                  <Route path="calendar" element={<PlaceholderPage />} />
+                  <Route path="accounts" element={<PlaceholderPage />} />
+                  <Route path="links" element={<PlaceholderPage />} />
+                  <Route path="moderation" element={<PlaceholderPage />} />
+                  <Route path="history" element={<PlaceholderPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                </Route>
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </ThemeProvider>
+      </LocaleProvider>
+    </QueryClientProvider>
   );
 }

@@ -1,0 +1,103 @@
+import {
+  faCalendarDays,
+  faClockRotateLeft,
+  faFileLines,
+  faGauge,
+  faGear,
+  faLink,
+  faRightFromBracket,
+  faShieldHalved,
+  faUserGroup,
+} from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIntl } from "react-intl";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { ThemeToggle } from "src/components/Shared/ThemeToggle/ThemeToggle";
+import { apiJSON, getSession, setCsrfToken } from "src/core/api";
+
+const navItems = [
+  { to: "/", key: "nav.dashboard", icon: faGauge, end: true },
+  { to: "/content", key: "nav.content", icon: faFileLines },
+  { to: "/calendar", key: "nav.calendar", icon: faCalendarDays },
+  { to: "/accounts", key: "nav.accounts", icon: faUserGroup },
+  { to: "/links", key: "nav.links", icon: faLink },
+  { to: "/moderation", key: "nav.moderation", icon: faShieldHalved },
+  { to: "/history", key: "nav.history", icon: faClockRotateLeft },
+  { to: "/settings", key: "nav.settings", icon: faGear },
+];
+
+const titleByPath: Record<string, string> = {
+  "/": "nav.dashboard",
+  "/content": "nav.content",
+  "/calendar": "nav.calendar",
+  "/accounts": "nav.accounts",
+  "/links": "nav.links",
+  "/moderation": "nav.moderation",
+  "/history": "nav.history",
+  "/settings": "nav.settings",
+};
+
+export function AppShell() {
+  const intl = useIntl();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const session = useQuery({ queryKey: ["session"], queryFn: getSession });
+  const username = session.data?.authenticated ? session.data.username : "";
+  const logout = useMutation({
+    mutationFn: () => apiJSON("/api/v1/auth/logout", "POST", {}),
+    onSuccess: async () => {
+      const next = await getSession();
+      setCsrfToken(next.csrf_token);
+      queryClient.clear();
+      navigate("/login", { replace: true });
+    },
+  });
+  const titleKey = titleByPath[location.pathname] ?? "nav.dashboard";
+
+  return (
+    <div className="hb-shell">
+      <aside className="hb-sidebar">
+        <div className="hb-sidebar__brand">{intl.formatMessage({ id: "app.name" })}</div>
+        <nav className="hb-sidebar__nav" aria-label={intl.formatMessage({ id: "app.name" })}>
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => `hb-nav-link ${isActive ? "is-active" : ""}`}
+            >
+              <FontAwesomeIcon icon={item.icon} aria-hidden="true" />
+              <span>{intl.formatMessage({ id: item.key })}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+      <div className="hb-main">
+        <header className="hb-topbar">
+          <h1>{intl.formatMessage({ id: titleKey })}</h1>
+          <div className="hb-topbar__actions">
+            <ThemeToggle />
+            <span className="hb-account" title={intl.formatMessage({ id: "shell.accountLabel" })}>
+              {username}
+            </span>
+            <button
+              type="button"
+              className="hb-icon-button"
+              aria-label={intl.formatMessage({ id: "shell.logout" })}
+              title={intl.formatMessage({ id: "shell.logout" })}
+              onClick={() => logout.mutate()}
+              disabled={logout.isPending}
+            >
+              <FontAwesomeIcon icon={faRightFromBracket} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        <main className="hb-content">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

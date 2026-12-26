@@ -4,6 +4,7 @@
 **/node_modules
 ui/build
 ui/dist
+internal/web/dist
 ui/test-results
 ui/playwright-report
 ui/blob-report

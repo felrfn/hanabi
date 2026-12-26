@@ -1,0 +1,29 @@
+services:
+  hanabi-dev:
+    image: hanabi:dev
+    build:
+      context: ../..
+      dockerfile: docker/build/Dockerfile
+      args:
+        VERSION: dev
+    container_name: hanabi-dev
+    ports:
+      - "8080:8080"
+    environment:
+      HANABI_DATA_DIR: /var/lib/hanabi
+      HANABI_CONFIG_DIR: /etc/hanabi
+      HANABI_LISTEN_ADDR: 0.0.0.0:8080
+      HANABI_DATABASE_PATH: /var/lib/hanabi/hanabi.db
+      HANABI_MEDIA_ROOT: /var/lib/hanabi/media
+      HANABI_CREDENTIAL_KEY: /etc/hanabi/credential.key
+      HANABI_SETUP_TOKEN: ${HANABI_DEV_SETUP_TOKEN:-hanabi-dev-setup-token}
+    volumes:
+      - hanabi-dev-data:/var/lib/hanabi
+      - hanabi-dev-config:/etc/hanabi
+    restart: unless-stopped
+
+volumes:
+  hanabi-dev-data:
+    name: hanabi-dev-data
+  hanabi-dev-config:
+    name: hanabi-dev-config

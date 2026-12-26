@@ -6,16 +6,17 @@ This page summarizes the planned technical architecture. Implementation details 
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Go, chi, gqlgen |
+| Backend | Go, chi |
 | Database | SQLite with WAL, foreign keys enabled, and a separate read and write pool |
-| Frontend | React, TypeScript, Vite, Apollo Client |
+| API | REST JSON under `/api/v1` with polling for background jobs |
+| Frontend | React, TypeScript, Vite, TanStack Query |
 | UI | Bootstrap, react-bootstrap, SCSS, Font Awesome |
 | Localization | `react-intl` with JSON locale files |
 | Deployment | Single container `hanabi`, with a native single binary planned later |
 
 ## Runtime
 
-- One Go binary provides the web server, GraphQL API, and in-process scheduler.
+- One Go binary provides the web server, REST API, and in-process scheduler.
 - Background tasks are persisted in SQLite. There is no separate worker process or database server.
 - SQLite is a local file. Only one application instance may use it at a time.
 - SQLite database files are not placed on network filesystems.
@@ -41,3 +42,7 @@ This page summarizes the planned technical architecture. Implementation details 
 - UI and documentation translations use the same BCP 47 locale codes, such as `en-US`, `id-ID`, and `zh-CN`.
 
 For contribution steps, see [UI translations](contributing/translations.md) and [Documentation contributions](contributing/documentation.md).
+
+## Extensions
+
+Hanabi is planned to support trusted runtime extensions without rebuilding the core application. Extensions can add navigation entries, full pages, UI slots, tasks, hooks, settings, and themes through a versioned interface. Backend extensions run as external processes or HTTP services. The extension runtime is planned after the core publishing workflow is stable.

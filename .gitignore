@@ -38,6 +38,7 @@ credential*.key
 /build/
 ui/build/
 ui/dist/
+internal/web/dist/
 ui/node_modules/
 ui/.vite/
 node_modules/
