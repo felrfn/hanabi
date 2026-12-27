@@ -419,6 +419,9 @@ func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, di
 		}
 		return models.Distribution{}, err
 	}
+	if current.Status == "published" && input.Status != nil {
+		return models.Distribution{}, invalid("published_locked", "status", "published distribution status cannot be changed")
+	}
 	var status *string
 	if input.Status != nil {
 		value := strings.TrimSpace(*input.Status)
@@ -515,6 +518,11 @@ func (s *Service) PublicReference(ctx context.Context, rawCode string) (PublicRe
 		}
 		result.Title = content.Title
 		result.UpdatedAt = content.UpdatedAt
+		usages, err := s.store.PublicLinksForContent(ctx, workspaceID, entityID)
+		if err != nil {
+			return PublicReference{}, err
+		}
+		result.Links = dedupeLinks(usages)
 	case "distribution":
 		dist, err := s.store.GetDistribution(ctx, workspaceID, entityID)
 		if errors.Is(err, sqlite.ErrNotFound) {
@@ -528,10 +536,28 @@ func (s *Service) PublicReference(ctx context.Context, rawCode string) (PublicRe
 		}
 		result.Title = dist.ContentTitle
 		result.UpdatedAt = dist.UpdatedAt
+		usages, err := s.store.PublicLinksForDistribution(ctx, workspaceID, entityID)
+		if err != nil {
+			return PublicReference{}, err
+		}
+		result.Links = dedupeLinks(usages)
 	default:
 		return PublicReference{}, invalid("not_found", "", "reference not found")
 	}
 	return result, nil
+}
+
+func dedupeLinks(usages []models.LinkUsage) []PublicLink {
+	links := make([]PublicLink, 0)
+	seen := map[string]bool{}
+	for _, usage := range usages {
+		if usage.URL == "" || seen[usage.URL] {
+			continue
+		}
+		seen[usage.URL] = true
+		links = append(links, PublicLink{Name: usage.Name, URL: usage.URL})
+	}
+	return links
 }
 
 func (s *Service) UpdateWorkspaceOptions(ctx context.Context, workspaceID, actor string, maxUploadBytes *int64, allowedMIME *string, intervalUnit *string, intervalValue *int) error {

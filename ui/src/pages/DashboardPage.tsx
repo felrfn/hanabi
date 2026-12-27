@@ -16,6 +16,8 @@ export function DashboardPage() {
   }
   const ready = dashboard.data?.ready ?? [];
   const scheduled = dashboard.data?.scheduled ?? [];
+  const pendingComments = dashboard.data?.pending_comments ?? [];
+  const linksToCheck = dashboard.data?.links_to_check ?? [];
   return (
     <div className="hb-page">
       <Section
@@ -28,6 +30,52 @@ export function DashboardPage() {
         empty={intl.formatMessage({ id: "dashboard.scheduledEmpty" })}
         items={scheduled}
       />
+      <section className="hb-card">
+        <h2>{intl.formatMessage({ id: "dashboard.pendingComments" })}</h2>
+        {pendingComments.length === 0 ? (
+          <p className="hb-muted">{intl.formatMessage({ id: "dashboard.pendingCommentsEmpty" })}</p>
+        ) : (
+          <div className="hb-list">
+            {pendingComments.map((comment) => (
+              <Link
+                key={comment.id}
+                to={`/distributions/${comment.distribution_id}`}
+                className="hb-list__row hb-list__link"
+              >
+                <div>
+                  <strong>{comment.content_title}</strong>
+                  <div className="hb-muted">{comment.body || "—"}</div>
+                </div>
+                <span className="hb-badge hb-badge--muted">
+                  {comment.platform} · {comment.account_handle}
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="hb-card">
+        <h2>{intl.formatMessage({ id: "dashboard.linksToCheck" })}</h2>
+        {linksToCheck.length === 0 ? (
+          <p className="hb-muted">{intl.formatMessage({ id: "dashboard.linksToCheckEmpty" })}</p>
+        ) : (
+          <div className="hb-list">
+            {linksToCheck.map((usage) => (
+              <Link
+                key={usage.id}
+                to={`/distributions/${usage.distribution_id}`}
+                className="hb-list__row hb-list__link"
+              >
+                <div>
+                  <strong>{usage.name}</strong>
+                  <div className="hb-muted">{usage.url}</div>
+                </div>
+                <span className="hb-badge hb-badge--muted">{usage.status}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

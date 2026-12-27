@@ -15,6 +15,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/content"
 	"github.com/felrfn/hanabi/pkg/credentials"
 	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -27,6 +28,7 @@ type Server struct {
 	accounts       *accounts.Service
 	content        *content.Service
 	media          *media.Service
+	publishing     *publishing.Service
 	vault          *credentials.Vault
 	sessions       *auth.SessionManager
 	web            http.Handler
@@ -37,8 +39,8 @@ type Server struct {
 	publicHits     map[string][]time.Time
 }
 
-func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
-	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time)}
+func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, publishingSvc *publishing.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
+	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, publishing: publishingSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time)}
 }
 
 func (s *Server) Router() http.Handler {
@@ -81,6 +83,22 @@ func (s *Server) Router() http.Handler {
 		r.Put("/social-accounts/{accountID}/queue", s.handleReorderQueue)
 		r.Get("/dashboard", s.handleDashboard)
 		r.Get("/calendar", s.handleCalendar)
+
+		r.Get("/links", s.handleListLinks)
+		r.Post("/links", s.handleCreateLink)
+		r.Patch("/links/{linkID}", s.handleUpdateLink)
+		r.Delete("/links/{linkID}", s.handleDeleteLink)
+		r.Get("/distributions/{distributionID}", s.handleGetDistribution)
+		r.Get("/distributions/{distributionID}/comments", s.handleListComments)
+		r.Post("/distributions/{distributionID}/comments", s.handleCreateComment)
+		r.Patch("/comments/{commentID}", s.handleUpdateComment)
+		r.Delete("/comments/{commentID}", s.handleDeleteComment)
+		r.Put("/distributions/{distributionID}/comments/order", s.handleReorderComments)
+		r.Patch("/link-usages/{usageID}", s.handleUpdateLinkUsage)
+		r.Post("/distributions/{distributionID}/publish", s.handlePublishDistribution)
+		r.Patch("/publication-records/{recordID}", s.handleUpdatePublicationRecord)
+		r.Get("/history/publications", s.handlePublicationHistory)
+		r.Get("/history/activity", s.handleActivityHistory)
 
 		r.Get("/platforms", s.handlePlatforms)
 		r.Get("/categories", s.handleListCategories)

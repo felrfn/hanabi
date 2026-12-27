@@ -250,7 +250,22 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load dashboard")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ready": data.Ready, "scheduled": data.Scheduled})
+	pending, err := s.publishing.PendingComments(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load pending comments")
+		return
+	}
+	linksToCheck, err := s.publishing.LinksToCheck(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load link checks")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ready":            data.Ready,
+		"scheduled":        data.Scheduled,
+		"pending_comments": pending,
+		"links_to_check":   linksToCheck,
+	})
 }
 
 func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {

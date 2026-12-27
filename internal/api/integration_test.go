@@ -24,6 +24,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/content"
 	"github.com/felrfn/hanabi/pkg/credentials"
 	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -52,7 +53,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	authSvc := auth.NewService(store)
 	sessions := auth.NewSessionManager(bytes.Repeat([]byte("s"), 32), false)
 	vault := credentials.NewVault(cfg.CredentialKeyFile)
-	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), vault, sessions, web.New(), "test").Router())
+	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), publishing.NewService(store), vault, sessions, web.New(), "test").Router())
 	defer server.Close()
 
 	jar, _ := cookiejar.New(nil)
@@ -368,6 +369,26 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	if queue[0].(map[string]any)["id"] != secondIDDist {
 		t.Fatalf("queue order not updated: %v", queue)
 	}
+	status, body, _ = doJSON("POST", "/api/v1/contents", map[string]any{
+		"title": "Launch 3", "caption": "third caption", "media_ids": []string{},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create third content: %d %v", status, body)
+	}
+	thirdID := body["content"].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("POST", "/api/v1/contents/"+thirdID+"/targets", map[string]any{
+		"account_ids": []string{accountID},
+	}, csrf)
+	if status != 200 || body["added"].(float64) != 1 {
+		t.Fatalf("add third target: %d %v", status, body)
+	}
+	thirdDist := body["content"].(map[string]any)["distributions"].([]any)[0].(map[string]any)
+	if thirdDist["planned_date"].(string) != expectedSecond {
+		t.Fatalf("third planned date = %v, want %q based on last queued item", thirdDist["planned_date"], expectedSecond)
+	}
+	if thirdDist["queue_position"].(float64) != 3 {
+		t.Fatalf("third queue position = %v", thirdDist["queue_position"])
+	}
 
 	status, body, _ = doJSON("PATCH", "/api/v1/distributions/"+firstDistID, map[string]any{
 		"planned_date": "2027-01-15",
@@ -414,6 +435,43 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("title-only update overwrote variant: %d %v", status, body)
 	}
 
+	status, body, _ = doJSON("POST", "/api/v1/links", map[string]any{
+		"name": "Product page", "url": "https://example.com/product", "notes": "public link",
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create link: %d %v", status, body)
+	}
+	linkID := body["link"].(map[string]any)["id"].(string)
+	status, _, _ = doJSON("POST", "/api/v1/links", map[string]any{
+		"name": "Bad link", "url": "javascript:alert(1)",
+	}, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("invalid link URL status = %d", status)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/distributions/"+firstDistID+"/comments", map[string]any{
+		"body": "Check the product page", "link_ids": []string{linkID},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create comment: %d %v", status, body)
+	}
+	comment := body["comment"].(map[string]any)
+	commentID := comment["id"].(string)
+	usageID := comment["links"].([]any)[0].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("PATCH", "/api/v1/comments/"+commentID, map[string]any{
+		"body": "Check the product page", "status": "done", "link_ids": []string{linkID},
+	}, csrf)
+	if status != 200 || body["comment"].(map[string]any)["status"] != "done" {
+		t.Fatalf("update comment: %d %v", status, body)
+	}
+	status, _, _ = doJSON("PATCH", "/api/v1/link-usages/"+usageID, map[string]any{"status": "posted"}, csrf)
+	if status != 200 {
+		t.Fatalf("update link usage status = %d", status)
+	}
+	status, _, _ = doJSON("DELETE", "/api/v1/links/"+linkID, nil, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("delete used link status = %d", status)
+	}
+
 	publicResp, err := client.Get(server.URL + "/api/public/v1/refs/" + firstDistCode)
 	if err != nil {
 		t.Fatal(err)
@@ -422,9 +480,34 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("queued public ref status = %d", publicResp.StatusCode)
 	}
 	_ = publicResp.Body.Close()
-	if _, err := store.Write.ExecContext(context.Background(), `UPDATE distributions SET status = 'published' WHERE id IN (?, ?)`, firstDistID, secondIDDist); err != nil {
-		t.Fatal(err)
+
+	status, body, _ = doJSON("POST", "/api/v1/distributions/"+firstDistID+"/publish", map[string]any{
+		"url": "https://social.example/post/1", "note": "posted manually",
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("publish distribution: %d %v", status, body)
 	}
+	record := body["publication_record"].(map[string]any)
+	if record["snapshot_caption"] != "variant custom" || len(record["snapshot_media"].([]any)) != 1 {
+		t.Fatalf("publication snapshot: %v", record)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/distributions/"+firstDistID+"/publish", map[string]any{}, csrf)
+	if status != http.StatusBadRequest || body["error"].(map[string]any)["code"] != "already_published" {
+		t.Fatalf("second publish: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/distributions/"+firstDistID, nil, "")
+	if status != 200 || body["publication_record"] == nil || len(body["comments"].([]any)) != 1 {
+		t.Fatalf("distribution detail: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/history/publications", nil, "")
+	if status != 200 || len(body["items"].([]any)) != 1 {
+		t.Fatalf("publication history: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/history/activity", nil, "")
+	if status != 200 || len(body["items"].([]any)) == 0 {
+		t.Fatalf("activity history: %d %v", status, body)
+	}
+
 	normalized := strings.ToUpper(strings.ReplaceAll(firstDistCode, "-", ""))
 	publicResp, err = client.Get(server.URL + "/api/public/v1/refs/" + normalized)
 	if err != nil {
@@ -436,13 +519,18 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	if publicResp.StatusCode != 200 || publicBody["type"] != "distribution" || publicBody["title"] != "Launch Final" {
 		t.Fatalf("public ref: %d %v", publicResp.StatusCode, publicBody)
 	}
+	links := publicBody["links"].([]any)
+	if len(links) != 1 || links[0].(map[string]any)["url"] != "https://example.com/product" {
+		t.Fatalf("public links: %v", links)
+	}
 	publicResp, err = client.Get(server.URL + "/api/public/v1/refs/" + contentCode)
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = json.NewDecoder(publicResp.Body).Decode(&publicBody)
 	_ = publicResp.Body.Close()
-	if publicResp.StatusCode != 200 {
-		t.Fatalf("content public ref status = %d", publicResp.StatusCode)
+	if publicResp.StatusCode != 200 || len(publicBody["links"].([]any)) != 1 {
+		t.Fatalf("content public ref status = %d body=%v", publicResp.StatusCode, publicBody)
 	}
 
 	status, _, _ = doJSON("POST", "/api/v1/settings/password", map[string]any{

@@ -12,6 +12,9 @@ import { ContentDetailPage } from "src/pages/ContentDetailPage";
 import { ContentFormPage } from "src/pages/ContentFormPage";
 import { ContentListPage } from "src/pages/ContentListPage";
 import { DashboardPage } from "src/pages/DashboardPage";
+import { DistributionDetailPage } from "src/pages/DistributionDetailPage";
+import { HistoryPage } from "src/pages/HistoryPage";
+import { LinksPage } from "src/pages/LinksPage";
 import { LoginPage } from "src/pages/LoginPage";
 import { PlaceholderPage } from "src/pages/PlaceholderPage";
 import { SettingsPage } from "src/pages/SettingsPage";
@@ -54,9 +57,13 @@ export function App() {
                   <Route path="accounts/new" element={<AccountFormPage />} />
                   <Route path="accounts/:profileId" element={<AccountDetailPage />} />
                   <Route path="accounts/:profileId/edit" element={<AccountFormPage />} />
-                  <Route path="links" element={<PlaceholderPage />} />
+                  <Route path="links" element={<LinksPage />} />
                   <Route path="moderation" element={<PlaceholderPage />} />
-                  <Route path="history" element={<PlaceholderPage />} />
+                  <Route path="history" element={<HistoryPage />} />
+                  <Route
+                    path="distributions/:distributionId"
+                    element={<DistributionDetailPage />}
+                  />
                   <Route path="settings" element={<SettingsPage />} />
                 </Route>
               </Route>

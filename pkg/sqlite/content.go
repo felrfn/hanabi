@@ -455,9 +455,14 @@ func (s *Store) NextQueuePosition(ctx context.Context, accountID string) (int, e
 
 func (s *Store) LatestPlannedDate(ctx context.Context, accountID string) (*string, error) {
 	var value sql.NullString
-	if err := s.Read.GetContext(ctx, &value, `
-		SELECT MAX(planned_date) FROM distributions
-		WHERE social_account_id = ? AND status = 'queued' AND planned_date IS NOT NULL`, accountID); err != nil {
+	err := s.Read.QueryRowContext(ctx, `
+		SELECT planned_date FROM distributions
+		WHERE social_account_id = ? AND status = 'queued' AND planned_date IS NOT NULL
+		ORDER BY queue_position DESC, created_at DESC LIMIT 1`, accountID).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	if !value.Valid {

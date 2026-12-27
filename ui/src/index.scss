@@ -373,9 +373,21 @@ a {
     color: var(--hb-text-muted);
   }
 
-  &--active {
+  &--active,
+  &--published {
     background: var(--hb-surface-muted);
     color: var(--hb-success);
+  }
+
+  &--draft,
+  &--queued {
+    background: var(--hb-surface-muted);
+    color: var(--hb-text-muted);
+  }
+
+  &--cancelled {
+    background: var(--hb-surface-muted);
+    color: var(--hb-danger);
   }
 
   &--restricted,
@@ -626,6 +638,39 @@ a {
   gap: 4px;
   padding: 10px 0;
   text-decoration: none;
+}
+
+.hb-list__link {
+  color: var(--hb-text);
+  text-decoration: none;
+}
+
+.hb-comment-card {
+  border-top: 1px solid var(--hb-border);
+  padding: 14px 0;
+
+  &:first-of-type {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  p {
+    margin: 8px 0;
+  }
+}
+
+.hb-comment-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.hb-link-usage-row {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
 }
 
 .btn-primary {

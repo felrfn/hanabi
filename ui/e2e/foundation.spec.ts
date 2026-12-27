@@ -59,6 +59,13 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: "Save group" }).click();
   await expect(page.getByText("Core Group")).toBeVisible();
 
+  await page.getByRole("link", { name: "Links" }).click();
+  await page.getByRole("button", { name: "Create link" }).click();
+  await page.locator("#link-name").fill("Product page");
+  await page.locator("#link-url").fill("https://example.com/product");
+  await page.getByRole("button", { name: "Save link" }).click();
+  await expect(page.getByText("Product page")).toBeVisible();
+
   await page.getByRole("link", { name: "Content" }).click();
   await page.getByRole("link", { name: "Create content" }).first().click();
   await page.locator("#content-title").fill("Launch Content");
@@ -80,6 +87,19 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: /Add selected/ }).click();
   await expect(page.getByText("Launch Content")).toBeVisible();
   await expect(page.getByText("queued")).toBeVisible();
+  await page.getByRole("link", { name: "Open" }).click();
+  await expect(page).toHaveURL(/\/distributions\/[^/]+$/);
+
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await page.locator("#comment-body").fill("Check the product page");
+  await page.getByLabel(/Product page/).check();
+  await page.getByRole("button", { name: "Save comment" }).click();
+  await expect(page.getByText("Check the product page")).toBeVisible();
+
+  await page.getByRole("button", { name: "Mark as published" }).click();
+  await page.locator("#publish-url").fill("https://social.example/post/1");
+  await page.getByRole("button", { name: "Save publication" }).click();
+  await expect(page.getByRole("heading", { name: "Publication record" })).toBeVisible();
 
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);

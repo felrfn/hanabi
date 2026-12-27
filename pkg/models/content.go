@@ -54,6 +54,8 @@ type Content struct {
 }
 
 type DashboardData struct {
-	Ready     []Distribution `json:"ready"`
-	Scheduled []Distribution `json:"scheduled"`
+	Ready           []Distribution `json:"ready"`
+	Scheduled       []Distribution `json:"scheduled"`
+	PendingComments []Comment      `json:"pending_comments"`
+	LinksToCheck    []LinkUsage    `json:"links_to_check"`
 }

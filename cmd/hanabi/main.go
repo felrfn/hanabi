@@ -26,6 +26,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/content"
 	"github.com/felrfn/hanabi/pkg/credentials"
 	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -107,8 +108,9 @@ func runServe(args []string) error {
 	accountsSvc := accounts.NewService(store, vault)
 	contentSvc := content.NewService(store)
 	mediaSvc := media.NewService(store)
+	publishingSvc := publishing.NewService(store)
 	sessions := auth.NewSessionManager(secret, cfg.SecureCookies)
-	server := api.NewServer(cfg, store, setupSvc, authSvc, accountsSvc, contentSvc, mediaSvc, vault, sessions, web.New(), build.Version)
+	server := api.NewServer(cfg, store, setupSvc, authSvc, accountsSvc, contentSvc, mediaSvc, publishingSvc, vault, sessions, web.New(), build.Version)
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           server.Router(),

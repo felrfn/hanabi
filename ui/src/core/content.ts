@@ -35,6 +35,7 @@ export type Distribution = {
   content_title?: string;
   content_caption?: string;
   updated_at?: string;
+  media?: MediaItem[];
 };
 
 export type ContentItem = {
@@ -50,9 +51,13 @@ export type ContentItem = {
   updated_at: string;
 };
 
+import type { Comment, LinkUsage } from "./publishing";
+
 export type DashboardData = {
   ready: Distribution[];
   scheduled: Distribution[];
+  pending_comments: Comment[];
+  links_to_check: LinkUsage[];
 };
 
 export function mediaAssets(items: MediaItem[]): MediaAsset[] {

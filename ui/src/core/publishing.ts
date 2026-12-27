@@ -1,0 +1,73 @@
+import type { Distribution, MediaItem } from "./content";
+
+export type Link = {
+  id: string;
+  name: string;
+  url: string;
+  notes: string;
+  archived: boolean;
+};
+
+export type LinkUsage = {
+  id: string;
+  comment_id: string;
+  link_id: string;
+  name: string;
+  url: string;
+  status: "planned" | "posted" | "missing" | "failed_verification";
+  distribution_id?: string;
+  content_title?: string;
+  platform?: string;
+  account_handle?: string;
+};
+
+export type Comment = {
+  id: string;
+  distribution_id: string;
+  body: string;
+  position: number;
+  status: "pending" | "done";
+  media: MediaItem[];
+  links: LinkUsage[];
+  content_title?: string;
+  platform?: string;
+  account_handle?: string;
+};
+
+export type PublicationRecord = {
+  id: string;
+  distribution_id: string;
+  published_at: string;
+  url: string;
+  note: string;
+  snapshot_caption: string;
+  snapshot_media: MediaItem[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type DistributionDetail = {
+  distribution: Distribution;
+  comments: Comment[];
+  publication_record: PublicationRecord | null;
+};
+
+export type PublicationHistoryItem = {
+  id: string;
+  published_at: string;
+  url: string;
+  note: string;
+  content_title: string;
+  platform: string;
+  account_handle: string;
+  distribution_id: string;
+};
+
+export type ActivityLogItem = {
+  id: number;
+  actor: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  created_at: string;
+};

@@ -330,6 +330,9 @@ function DistributionRow({
           value={distribution.public_code}
           label={intl.formatMessage({ id: "content.copyCode" })}
         />
+        <Link className="btn btn-sm btn-secondary" to={`/distributions/${distribution.id}`}>
+          {intl.formatMessage({ id: "common.open" })}
+        </Link>
       </div>
     </div>
   );

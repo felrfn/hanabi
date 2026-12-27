@@ -80,38 +80,42 @@ export function MediaUploader({
     });
   };
 
+  const uploadOne = async (item: Pending) => {
+    setPending((current) =>
+      current.map((entry) =>
+        entry.id === item.id ? { ...entry, status: "uploading", error: undefined } : entry,
+      ),
+    );
+    try {
+      const form = new FormData();
+      form.append("file", item.file);
+      const response = await apiFetch<{ media: MediaAsset }>("/api/v1/media", {
+        method: "POST",
+        body: form,
+      });
+      valueRef.current = [...valueRef.current, response.media];
+      onChange(valueRef.current);
+      removePending(item.id);
+    } catch (err) {
+      setPending((current) =>
+        current.map((entry) =>
+          entry.id === item.id
+            ? {
+                ...entry,
+                status: "error",
+                error: err instanceof Error ? err.message : "upload failed",
+              }
+            : entry,
+        ),
+      );
+    }
+  };
+
   const uploadAll = async () => {
     setError("");
     const queued = pending.filter((item) => item.status === "idle");
     for (const item of queued) {
-      setPending((current) =>
-        current.map((entry) =>
-          entry.id === item.id ? { ...entry, status: "uploading", error: undefined } : entry,
-        ),
-      );
-      try {
-        const form = new FormData();
-        form.append("file", item.file);
-        const response = await apiFetch<{ media: MediaAsset }>("/api/v1/media", {
-          method: "POST",
-          body: form,
-        });
-        valueRef.current = [...valueRef.current, response.media];
-        onChange(valueRef.current);
-        removePending(item.id);
-      } catch (err) {
-        setPending((current) =>
-          current.map((entry) =>
-            entry.id === item.id
-              ? {
-                  ...entry,
-                  status: "error",
-                  error: err instanceof Error ? err.message : "upload failed",
-                }
-              : entry,
-          ),
-        );
-      }
+      await uploadOne(item);
     }
   };
 
@@ -221,9 +225,19 @@ export function MediaUploader({
                     </span>
                   )}
                   {item.status === "error" && (
-                    <span className="hb-error-text">
-                      {intl.formatMessage({ id: "upload.failed" })}
-                    </span>
+                    <>
+                      <span className="hb-error-text">
+                        {intl.formatMessage({ id: "upload.failed" })}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void uploadOne(item)}
+                      >
+                        {intl.formatMessage({ id: "upload.retry" })}
+                      </Button>
+                    </>
                   )}
                 </div>
                 <div className="hb-actions">
