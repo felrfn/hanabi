@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIntl } from "react-intl";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ThemeToggle } from "src/components/Shared/ThemeToggle/ThemeToggle";
+import { UpdateNotice } from "src/components/Shared/UpdateNotice";
 import { apiJSON, getSession, setCsrfToken } from "src/core/api";
 
 const navItems = [
@@ -84,6 +85,7 @@ export function AppShell() {
         <header className="hb-topbar">
           <h1>{intl.formatMessage({ id: titleKey })}</h1>
           <div className="hb-topbar__actions">
+            <UpdateNotice />
             <ThemeToggle />
             <span className="hb-account" title={intl.formatMessage({ id: "shell.accountLabel" })}>
               {username}

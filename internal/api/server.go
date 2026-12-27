@@ -18,6 +18,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
+	"github.com/felrfn/hanabi/pkg/update"
 )
 
 type Server struct {
@@ -29,6 +30,7 @@ type Server struct {
 	content        *content.Service
 	media          *media.Service
 	publishing     *publishing.Service
+	update         *update.Service
 	vault          *credentials.Vault
 	sessions       *auth.SessionManager
 	web            http.Handler
@@ -39,8 +41,8 @@ type Server struct {
 	publicHits     map[string][]time.Time
 }
 
-func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, publishingSvc *publishing.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
-	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, publishing: publishingSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time)}
+func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, publishingSvc *publishing.Service, updateSvc *update.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
+	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, publishing: publishingSvc, update: updateSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time)}
 }
 
 func (s *Server) Router() http.Handler {
@@ -65,6 +67,9 @@ func (s *Server) Router() http.Handler {
 		r.Get("/settings", s.handleGetSettings)
 		r.Patch("/settings", s.handlePatchSettings)
 		r.Post("/settings/password", s.handleChangePassword)
+		r.Get("/update", s.handleUpdateStatus)
+		r.Post("/update/check", s.handleUpdateCheck)
+		r.Post("/update/dismiss", s.handleUpdateDismiss)
 
 		r.Get("/database/backup", s.handleBackupDownload)
 

@@ -316,6 +316,22 @@
     "error.invalid_link_url": "URL harus URL http atau https lengkap.",
     "error.link_in_use": "Link dipakai komentar. Arsipkan saja.",
     "error.comment_content_required": "Komentar membutuhkan teks atau media.",
-    "error.already_published": "Distribution sudah memiliki catatan publikasi."
+    "error.already_published": "Distribution sudah memiliki catatan publikasi.",
+    "settings.updates.section": "Pembaruan",
+    "update.indicator": "Versi baru tersedia",
+    "update.currentVersion": "Versi saat ini",
+    "update.latestVersion": "Versi terbaru",
+    "update.lastChecked": "Terakhir dicek",
+    "update.never": "Belum pernah",
+    "update.checkNow": "Cek sekarang",
+    "update.checking": "Mengecek...",
+    "update.autoCheck": "Cek pembaruan otomatis",
+    "update.autoCheckHelp": "Mengecek GitHub Releases sekali sehari. Tidak ada data workspace yang dikirim.",
+    "update.available": "Versi lebih baru dengan catatan rilis tersedia.",
+    "update.upToDate": "Tidak ada versi lebih baru yang tersedia.",
+    "update.releaseNotes": "Changelog",
+    "update.openRelease": "Buka rilis",
+    "update.ignoreVersion": "Abaikan versi ini",
+    "update.dismissed": "Versi ini diabaikan."
   }
 }

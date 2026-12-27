@@ -7,6 +7,7 @@ import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { useErrorMessage, useLocale } from "src/core/i18n";
 import { anyCloudSyncPath } from "src/core/paths";
 import { type ThemePreference, useTheme } from "src/core/theme";
+import type { UpdateStatus } from "src/core/update";
 
 type SettingsResponse = {
   workspace: { name: string };
@@ -40,6 +41,11 @@ export function SettingsPage() {
     queryKey: ["settings"],
     queryFn: () => apiFetch<SettingsResponse>("/api/v1/settings"),
   });
+  const updateStatus = useQuery({
+    queryKey: ["update"],
+    queryFn: () => apiFetch<{ update: UpdateStatus }>("/api/v1/update"),
+    enabled: settings.isSuccess,
+  });
   const [workspaceName, setWorkspaceName] = useState("");
   const [username, setUsername] = useState("");
   const [passwordForm, setPasswordForm] = useState({ current: "", next: "" });
@@ -48,6 +54,8 @@ export function SettingsPage() {
   const [intervalUnit, setIntervalUnit] = useState<"" | "days" | "months">("");
   const [intervalValue, setIntervalValue] = useState(1);
   const [queueSaved, setQueueSaved] = useState(false);
+  const [autoCheck, setAutoCheck] = useState(true);
+  const [updateError, setUpdateError] = useState("");
 
   useEffect(() => {
     if (!settings.data) return;
@@ -55,6 +63,7 @@ export function SettingsPage() {
     setUsername(settings.data.admin.username);
     setIntervalUnit((settings.data.settings.upload_interval_unit as "" | "days" | "months") || "");
     setIntervalValue(settings.data.settings.upload_interval_value || 1);
+    setAutoCheck(settings.data.settings.update_check_enabled);
   }, [settings.data]);
 
   const saveSettings = useMutation({
@@ -80,6 +89,23 @@ export function SettingsPage() {
       setQueueSaved(true);
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
+  });
+
+  const saveAutoCheck = useMutation({
+    mutationFn: (enabled: boolean) =>
+      apiJSON<{ saved: boolean }>("/api/v1/settings", "PATCH", {
+        update_check_enabled: enabled,
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["settings"] });
+      await queryClient.invalidateQueries({ queryKey: ["update"] });
+    },
+  });
+  const checkUpdate = useMutation({
+    mutationFn: () => apiJSON<{ update: UpdateStatus }>("/api/v1/update/check", "POST", {}),
+    onSuccess: (data) => queryClient.setQueryData(["update"], data),
+    onError: (err) =>
+      setUpdateError(err instanceof ApiError ? errorMessage(err.code, err.message) : "error"),
   });
 
   const changePassword = useMutation({
@@ -291,6 +317,64 @@ export function SettingsPage() {
             {intl.formatMessage({ id: "common.save" })}
           </Button>
         </Form>
+      </section>
+
+      <section className="hb-card">
+        <h2>{intl.formatMessage({ id: "settings.updates.section" })}</h2>
+        {updateError && <Alert variant="danger">{updateError}</Alert>}
+        {updateStatus.data?.update && (
+          <>
+            <dl className="hb-location-list">
+              <dt>{intl.formatMessage({ id: "update.currentVersion" })}</dt>
+              <dd>{updateStatus.data.update.current_version}</dd>
+              <dt>{intl.formatMessage({ id: "update.latestVersion" })}</dt>
+              <dd>
+                {updateStatus.data.update.latest_version ||
+                  updateStatus.data.update.latest_tag ||
+                  "—"}
+              </dd>
+              <dt>{intl.formatMessage({ id: "update.lastChecked" })}</dt>
+              <dd>
+                {updateStatus.data.update.last_checked_at ||
+                  intl.formatMessage({ id: "update.never" })}
+              </dd>
+            </dl>
+            <p>
+              {intl.formatMessage({
+                id: updateStatus.data.update.update_available
+                  ? "update.available"
+                  : "update.upToDate",
+              })}
+            </p>
+            {updateStatus.data.update.last_error && (
+              <Alert variant="warning">{updateStatus.data.update.last_error}</Alert>
+            )}
+          </>
+        )}
+        <Form.Check
+          className="mb-3"
+          type="switch"
+          id="settings-update-auto"
+          checked={autoCheck}
+          onChange={(event) => {
+            setAutoCheck(event.target.checked);
+            saveAutoCheck.mutate(event.target.checked);
+          }}
+          label={intl.formatMessage({ id: "update.autoCheck" })}
+        />
+        <p className="hb-muted">{intl.formatMessage({ id: "update.autoCheckHelp" })}</p>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setUpdateError("");
+            checkUpdate.mutate();
+          }}
+          disabled={checkUpdate.isPending}
+        >
+          {intl.formatMessage({
+            id: checkUpdate.isPending ? "update.checking" : "update.checkNow",
+          })}
+        </Button>
       </section>
 
       <section className="hb-card">

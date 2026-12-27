@@ -72,6 +72,7 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		AllowedMIMETypes    *string `json:"allowed_mime_types"`
 		UploadIntervalUnit  *string `json:"upload_interval_unit"`
 		UploadIntervalValue *int    `json:"upload_interval_value"`
+		UpdateCheckEnabled  *bool   `json:"update_check_enabled"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
@@ -118,6 +119,13 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changes["workspace_options"] = true
+	}
+	if req.UpdateCheckEnabled != nil {
+		if err := s.update.SetAutoCheck(r.Context(), admin.WorkspaceID, *req.UpdateCheckEnabled); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to update update setting")
+			return
+		}
+		changes["update_check_enabled"] = *req.UpdateCheckEnabled
 	}
 	if len(changes) > 0 {
 		_ = s.store.LogActivity(r.Context(), admin.WorkspaceID, admin.Username, "settings.updated", "workspace", admin.WorkspaceID, changes)

@@ -316,6 +316,22 @@
     "error.invalid_link_url": "URL must be an absolute http or https URL.",
     "error.link_in_use": "Link is used by a comment. Archive it instead.",
     "error.comment_content_required": "Comment requires text or media.",
-    "error.already_published": "Distribution already has a publication record."
+    "error.already_published": "Distribution already has a publication record.",
+    "settings.updates.section": "Updates",
+    "update.indicator": "Update available",
+    "update.currentVersion": "Current version",
+    "update.latestVersion": "Latest version",
+    "update.lastChecked": "Last checked",
+    "update.never": "Never",
+    "update.checkNow": "Check now",
+    "update.checking": "Checking...",
+    "update.autoCheck": "Check for updates automatically",
+    "update.autoCheckHelp": "Checks GitHub Releases once a day. No workspace data is sent.",
+    "update.available": "A newer version with release notes is available.",
+    "update.upToDate": "No newer version is available.",
+    "update.releaseNotes": "Changelog",
+    "update.openRelease": "Open release",
+    "update.ignoreVersion": "Ignore this version",
+    "update.dismissed": "This version is ignored."
   }
 }

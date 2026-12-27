@@ -147,10 +147,35 @@ a {
   display: inline-flex;
   height: 36px;
   justify-content: center;
+  position: relative;
   width: 36px;
 
   &:hover {
     background: var(--hb-surface-muted);
+  }
+}
+
+.hb-update-dot {
+  background: var(--hb-accent);
+  border-radius: 999px;
+  height: 7px;
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 7px;
+}
+
+.hb-markdown {
+  font-size: 14px;
+
+  h1,
+  h2,
+  h3 {
+    font-size: 16px;
+  }
+
+  a {
+    color: var(--hb-accent);
   }
 }
 

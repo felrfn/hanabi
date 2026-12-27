@@ -27,6 +27,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
+	"github.com/felrfn/hanabi/pkg/update"
 )
 
 func TestSetupLoginSettingsAndBackup(t *testing.T) {
@@ -53,7 +54,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	authSvc := auth.NewService(store)
 	sessions := auth.NewSessionManager(bytes.Repeat([]byte("s"), 32), false)
 	vault := credentials.NewVault(cfg.CredentialKeyFile)
-	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), publishing.NewService(store), vault, sessions, web.New(), "test").Router())
+	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), publishing.NewService(store), update.NewService(store, ""), vault, sessions, web.New(), "test").Router())
 	defer server.Close()
 
 	jar, _ := cookiejar.New(nil)

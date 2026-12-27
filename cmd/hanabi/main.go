@@ -29,6 +29,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
+	"github.com/felrfn/hanabi/pkg/update"
 )
 
 func main() {
@@ -109,8 +110,24 @@ func runServe(args []string) error {
 	contentSvc := content.NewService(store)
 	mediaSvc := media.NewService(store)
 	publishingSvc := publishing.NewService(store)
+	updateSvc := update.NewService(store, cfg.UpdateRepo)
 	sessions := auth.NewSessionManager(secret, cfg.SecureCookies)
-	server := api.NewServer(cfg, store, setupSvc, authSvc, accountsSvc, contentSvc, mediaSvc, publishingSvc, vault, sessions, web.New(), build.Version)
+	server := api.NewServer(cfg, store, setupSvc, authSvc, accountsSvc, contentSvc, mediaSvc, publishingSvc, updateSvc, vault, sessions, web.New(), build.Version)
+	workerCtx, cancelWorker := context.WithCancel(context.Background())
+	defer cancelWorker()
+	go func() {
+		for {
+			if workspaceID, err := store.FirstWorkspaceID(workerCtx); err == nil {
+				updateSvc.Run(workerCtx, workspaceID, build.Version)
+				return
+			}
+			select {
+			case <-workerCtx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           server.Router(),
