@@ -66,9 +66,19 @@ a {
   width: 240px;
 
   &__brand {
+    align-items: center;
+    display: flex;
     font-size: 20px;
     font-weight: 600;
+    gap: 8px;
     padding: 0 12px 20px;
+  }
+
+  &__brand-icon {
+    display: block;
+    flex-shrink: 0;
+    height: 24px;
+    width: 24px;
   }
 
   &__nav {

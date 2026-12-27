@@ -16,6 +16,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ThemeToggle } from "src/components/Shared/ThemeToggle/ThemeToggle";
 import { UpdateNotice } from "src/components/Shared/UpdateNotice";
 import { apiJSON, getSession, setCsrfToken } from "src/core/api";
+import { useTheme } from "src/core/theme";
 
 const navItems = [
   { to: "/", key: "nav.dashboard", icon: faGauge, end: true },
@@ -41,6 +42,7 @@ const titleByPath: Record<string, string> = {
 
 export function AppShell() {
   const intl = useIntl();
+  const { effective } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -66,7 +68,15 @@ export function AppShell() {
   return (
     <div className="hb-shell">
       <aside className="hb-sidebar">
-        <div className="hb-sidebar__brand">{intl.formatMessage({ id: "app.name" })}</div>
+        <div className="hb-sidebar__brand">
+          <img
+            className="hb-sidebar__brand-icon"
+            src={effective === "dark" ? "/icons/hanabi-icon-dark.svg" : "/icons/hanabi-icon.svg"}
+            alt=""
+            aria-hidden="true"
+          />
+          <span>{intl.formatMessage({ id: "app.name" })}</span>
+        </div>
         <nav className="hb-sidebar__nav" aria-label={intl.formatMessage({ id: "app.name" })}>
           {navItems.map((item) => (
             <NavLink

@@ -24,10 +24,19 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
 
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { name: "Ready to work" })).toBeVisible();
+  await expect(page.locator("link[rel='manifest']")).toHaveAttribute("href", "/site.webmanifest");
+  await expect(page.locator(".hb-sidebar__brand-icon")).toHaveAttribute(
+    "src",
+    "/icons/hanabi-icon.svg",
+  );
 
   const toggle = page.getByRole("switch", { name: "Enable dark mode" });
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+  await expect(page.locator(".hb-sidebar__brand-icon")).toHaveAttribute(
+    "src",
+    "/icons/hanabi-icon-dark.svg",
+  );
   await expect(page.getByRole("switch", { name: "Enable light mode" })).toBeVisible();
 
   await page.reload();
