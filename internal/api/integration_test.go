@@ -2,8 +2,10 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -11,12 +13,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/felrfn/hanabi/internal/api"
 	"github.com/felrfn/hanabi/internal/config"
 	"github.com/felrfn/hanabi/internal/web"
+	"github.com/felrfn/hanabi/pkg/accounts"
 	"github.com/felrfn/hanabi/pkg/auth"
 	"github.com/felrfn/hanabi/pkg/backup"
+	"github.com/felrfn/hanabi/pkg/content"
+	"github.com/felrfn/hanabi/pkg/credentials"
+	"github.com/felrfn/hanabi/pkg/media"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -44,7 +51,8 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	setupSvc := setup.NewService(store, "setup-secret")
 	authSvc := auth.NewService(store)
 	sessions := auth.NewSessionManager(bytes.Repeat([]byte("s"), 32), false)
-	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, sessions, web.New(), "test").Router())
+	vault := credentials.NewVault(cfg.CredentialKeyFile)
+	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), vault, sessions, web.New(), "test").Router())
 	defer server.Close()
 
 	jar, _ := cookiejar.New(nil)
@@ -137,6 +145,306 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	if status != 200 || body["saved"] != true {
 		t.Fatalf("patch settings: %d %v", status, body)
 	}
+
+	status, body, _ = doJSON("GET", "/api/v1/platforms", nil, "")
+	if status != 200 {
+		t.Fatalf("platforms: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/categories", map[string]any{"name": "Promo"}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create category: %d %v", status, body)
+	}
+	categoryID := body["category"].(map[string]any)["id"].(string)
+
+	status, body, _ = doJSON("POST", "/api/v1/accounts", map[string]any{
+		"name": "Main Profile", "login_identifier": "main@example.com", "login_method": "password",
+		"password": "defaultpass", "credential_notes": "secret note", "account_notes": "plain note",
+		"platforms": []string{"x", "threads"}, "category_ids": []string{categoryID},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create profile: %d %v", status, body)
+	}
+	profile := body["profile"].(map[string]any)
+	profileID := profile["id"].(string)
+	socials := profile["social_accounts"].([]any)
+	if len(socials) != 2 {
+		t.Fatalf("social account count = %d", len(socials))
+	}
+	accountID := socials[0].(map[string]any)["id"].(string)
+
+	var passwordCipher string
+	if err := store.Read.GetContext(context.Background(), &passwordCipher, `SELECT password_ciphertext FROM account_profiles WHERE id = ?`, profileID); err != nil {
+		t.Fatal(err)
+	}
+	if passwordCipher == "" || strings.Contains(passwordCipher, "defaultpass") || !strings.HasPrefix(passwordCipher, "v1.") {
+		t.Fatalf("password not encrypted correctly: %q", passwordCipher)
+	}
+
+	status, body, _ = doJSON("PATCH", "/api/v1/social-accounts/"+accountID, map[string]any{
+		"handle": "@main", "display_name": "Main", "platform_status": "restricted",
+		"upload_interval_unit": "days", "upload_interval_value": 3, "category_ids": []string{categoryID},
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("patch social account: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/groups", map[string]any{
+		"name": "Core Group", "account_ids": []string{accountID},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create group: %d %v", status, body)
+	}
+	groupID := body["group"].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("PATCH", "/api/v1/groups/"+groupID, map[string]any{
+		"name": "Core Group Updated", "archived": false, "account_ids": []string{accountID},
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("update group: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("PUT", "/api/v1/social-accounts/"+accountID+"/credentials", map[string]any{
+		"login_method": "password", "login_identifier": "override@example.com", "password": "overridepass",
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("set override: %d %v", status, body)
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/accounts/"+profileID, map[string]any{
+		"name": "Main Profile", "login_identifier": "main@example.com", "login_method": "password",
+		"password": "changeddefault", "account_notes": "plain note", "platforms": []string{}, "archived": false,
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("update profile password: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("POST", "/api/v1/social-accounts/"+accountID+"/credentials/reveal", map[string]any{"action": "view"}, csrf)
+	if status != http.StatusForbidden || body["error"].(map[string]any)["code"] != "credential_locked" {
+		t.Fatalf("locked reveal: %d %v", status, body)
+	}
+	status, _, _ = doJSON("POST", "/api/v1/credentials/unlock", map[string]any{"password": "wrong"}, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("wrong unlock status = %d", status)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/credentials/unlock", map[string]any{"password": "password123"}, csrf)
+	if status != 200 || body["unlocked"] != true {
+		t.Fatalf("unlock: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/social-accounts/"+accountID+"/credentials/reveal", map[string]any{"action": "copy"}, csrf)
+	if status != 200 || body["password"] != "overridepass" {
+		t.Fatalf("override reveal: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/accounts/"+profileID+"/credentials/reveal", map[string]any{"action": "view"}, csrf)
+	if status != 200 || body["password"] != "changeddefault" {
+		t.Fatalf("profile reveal: %d %v", status, body)
+	}
+	status, _, _ = doJSON("DELETE", "/api/v1/social-accounts/"+accountID+"/credentials", nil, csrf)
+	if status != 200 {
+		t.Fatalf("clear override status = %d", status)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/social-accounts/"+accountID+"/credentials/reveal", map[string]any{"action": "view"}, csrf)
+	if status != 200 || body["password"] != "changeddefault" {
+		t.Fatalf("fallback reveal: %d %v", status, body)
+	}
+	status, _, _ = doJSON("POST", "/api/v1/credentials/lock", map[string]any{}, csrf)
+	if status != 200 {
+		t.Fatalf("lock status = %d", status)
+	}
+	status, _, _ = doJSON("POST", "/api/v1/social-accounts/"+accountID+"/credentials/reveal", map[string]any{"action": "view"}, csrf)
+	if status != http.StatusForbidden {
+		t.Fatalf("locked after lock status = %d", status)
+	}
+	var leaked int
+	if err := store.Read.GetContext(context.Background(), &leaked, `SELECT COUNT(*) FROM activity_logs WHERE metadata LIKE '%overridepass%' OR metadata LIKE '%changeddefault%'`); err != nil {
+		t.Fatal(err)
+	}
+	if leaked != 0 {
+		t.Fatal("plaintext secret leaked into activity log")
+	}
+
+	png := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
+	var uploadBody bytes.Buffer
+	writer := multipart.NewWriter(&uploadBody)
+	part, err := writer.CreateFormFile("file", "sample.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(png); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	uploadReq, _ := http.NewRequest("POST", server.URL+"/api/v1/media", &uploadBody)
+	uploadReq.Header.Set("Content-Type", writer.FormDataContentType())
+	uploadReq.Header.Set("X-CSRF-Token", csrf)
+	uploadResp, err := client.Do(uploadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uploadDecoded map[string]any
+	_ = json.NewDecoder(uploadResp.Body).Decode(&uploadDecoded)
+	_ = uploadResp.Body.Close()
+	if uploadResp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload media: %d %v", uploadResp.StatusCode, uploadDecoded)
+	}
+	mediaID := uploadDecoded["media"].(map[string]any)["id"].(string)
+	mediaResp, err := client.Get(server.URL + "/api/v1/media/" + mediaID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mediaResp.StatusCode != 200 || mediaResp.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("serve media: %d %s", mediaResp.StatusCode, mediaResp.Header.Get("Content-Type"))
+	}
+	_ = mediaResp.Body.Close()
+
+	status, body, _ = doJSON("POST", "/api/v1/contents", map[string]any{
+		"title": "Launch", "caption": "first caption", "notes": "source notes", "media_ids": []string{mediaID},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create content: %d %v", status, body)
+	}
+	contentObj := body["content"].(map[string]any)
+	contentID := contentObj["id"].(string)
+	contentCode := contentObj["public_code"].(string)
+	if len(contentCode) != 11 || contentCode[5] != '-' {
+		t.Fatalf("unexpected content public code: %q", contentCode)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/contents/"+contentID+"/targets", map[string]any{
+		"group_ids": []string{groupID}, "account_ids": []string{},
+	}, csrf)
+	if status != 200 || body["added"].(float64) != 1 {
+		t.Fatalf("add targets: %d %v", status, body)
+	}
+	contentObj = body["content"].(map[string]any)
+	distributions := contentObj["distributions"].([]any)
+	if len(distributions) != 1 {
+		t.Fatalf("distribution count = %d", len(distributions))
+	}
+	firstDist := distributions[0].(map[string]any)
+	firstDistID := firstDist["id"].(string)
+	firstDistCode := firstDist["public_code"].(string)
+	firstDate := firstDist["planned_date"].(string)
+	jakarta := time.FixedZone("Asia/Jakarta", 7*60*60)
+	expectedDate := time.Now().In(jakarta).AddDate(0, 0, 3).Format("2006-01-02")
+	if firstDate != expectedDate {
+		t.Fatalf("first planned date = %q, want %q", firstDate, expectedDate)
+	}
+	variants := contentObj["variants"].([]any)
+	if len(variants) != 1 {
+		t.Fatalf("auto variant count = %d", len(variants))
+	}
+	variantID := variants[0].(map[string]any)["id"].(string)
+
+	status, body, _ = doJSON("POST", "/api/v1/contents", map[string]any{
+		"title": "Launch 2", "caption": "second caption", "media_ids": []string{},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create second content: %d %v", status, body)
+	}
+	secondID := body["content"].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("POST", "/api/v1/contents/"+secondID+"/targets", map[string]any{
+		"account_ids": []string{accountID},
+	}, csrf)
+	if status != 200 || body["added"].(float64) != 1 {
+		t.Fatalf("add second target: %d %v", status, body)
+	}
+	secondDist := body["content"].(map[string]any)["distributions"].([]any)[0].(map[string]any)
+	secondIDDist := secondDist["id"].(string)
+	expectedSecond := time.Now().In(jakarta).AddDate(0, 0, 6).Format("2006-01-02")
+	if secondDist["planned_date"].(string) != expectedSecond {
+		t.Fatalf("second planned date = %v, want %q", secondDist["planned_date"], expectedSecond)
+	}
+	if secondDist["queue_position"].(float64) != 2 {
+		t.Fatalf("second queue position = %v", secondDist["queue_position"])
+	}
+
+	status, body, _ = doJSON("GET", "/api/v1/social-accounts/"+accountID+"/queue", nil, "")
+	if status != 200 || len(body["queue"].([]any)) != 2 {
+		t.Fatalf("queue: %d %v", status, body)
+	}
+	status, body, _ = doJSON("PUT", "/api/v1/social-accounts/"+accountID+"/queue", map[string]any{
+		"distribution_ids": []string{secondIDDist, firstDistID},
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("reorder queue: %d %v", status, body)
+	}
+	queue := body["queue"].([]any)
+	if queue[0].(map[string]any)["id"] != secondIDDist {
+		t.Fatalf("queue order not updated: %v", queue)
+	}
+
+	status, body, _ = doJSON("PATCH", "/api/v1/distributions/"+firstDistID, map[string]any{
+		"planned_date": "2027-01-15",
+	}, csrf)
+	if status != 200 || body["distribution"].(map[string]any)["planned_date"] != "2027-01-15" {
+		t.Fatalf("update planned date: %d %v", status, body)
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/distributions/"+firstDistID, map[string]any{
+		"clear_planned_date": true,
+	}, csrf)
+	if status != 200 || body["distribution"].(map[string]any)["planned_date"] != "" {
+		t.Fatalf("clear planned date: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("GET", "/api/v1/dashboard", nil, "")
+	if status != 200 || len(body["scheduled"].([]any)) < 1 {
+		t.Fatalf("dashboard: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/calendar?month="+expectedSecond[:7], nil, "")
+	if status != 200 || len(body["items"].([]any)) < 1 {
+		t.Fatalf("calendar: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("PATCH", "/api/v1/contents/"+contentID, map[string]any{
+		"title": "Launch Updated", "caption": "new caption", "media_ids": []string{mediaID},
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("update content: %d %v", status, body)
+	}
+	variants = body["content"].(map[string]any)["variants"].([]any)
+	if variants[0].(map[string]any)["caption"] != "new caption" {
+		t.Fatalf("source caption did not overwrite variant: %v", variants[0])
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/variants/"+variantID, map[string]any{
+		"caption": "variant custom",
+	}, csrf)
+	if status != 200 || body["content"].(map[string]any)["variants"].([]any)[0].(map[string]any)["caption"] != "variant custom" {
+		t.Fatalf("update variant: %d %v", status, body)
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/contents/"+contentID, map[string]any{
+		"title": "Launch Final",
+	}, csrf)
+	if status != 200 || body["content"].(map[string]any)["variants"].([]any)[0].(map[string]any)["caption"] != "variant custom" {
+		t.Fatalf("title-only update overwrote variant: %d %v", status, body)
+	}
+
+	publicResp, err := client.Get(server.URL + "/api/public/v1/refs/" + firstDistCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if publicResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("queued public ref status = %d", publicResp.StatusCode)
+	}
+	_ = publicResp.Body.Close()
+	if _, err := store.Write.ExecContext(context.Background(), `UPDATE distributions SET status = 'published' WHERE id IN (?, ?)`, firstDistID, secondIDDist); err != nil {
+		t.Fatal(err)
+	}
+	normalized := strings.ToUpper(strings.ReplaceAll(firstDistCode, "-", ""))
+	publicResp, err = client.Get(server.URL + "/api/public/v1/refs/" + normalized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var publicBody map[string]any
+	_ = json.NewDecoder(publicResp.Body).Decode(&publicBody)
+	_ = publicResp.Body.Close()
+	if publicResp.StatusCode != 200 || publicBody["type"] != "distribution" || publicBody["title"] != "Launch Final" {
+		t.Fatalf("public ref: %d %v", publicResp.StatusCode, publicBody)
+	}
+	publicResp, err = client.Get(server.URL + "/api/public/v1/refs/" + contentCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = publicResp.Body.Close()
+	if publicResp.StatusCode != 200 {
+		t.Fatalf("content public ref status = %d", publicResp.StatusCode)
+	}
+
 	status, _, _ = doJSON("POST", "/api/v1/settings/password", map[string]any{
 		"current_password": "password123", "new_password": "newpassword123",
 	}, csrf)

@@ -1,0 +1,59 @@
+package models
+
+type MediaAsset struct {
+	ID           string `json:"id"`
+	OriginalName string `json:"original_name"`
+	MimeType     string `json:"mime_type"`
+	SizeBytes    int64  `json:"size_bytes"`
+	URL          string `json:"url"`
+}
+
+type MediaItem struct {
+	ID    string     `json:"id"`
+	Media MediaAsset `json:"media"`
+}
+
+type ContentVariant struct {
+	ID       string      `json:"id"`
+	Platform string      `json:"platform"`
+	Caption  string      `json:"caption"`
+	Media    []MediaItem `json:"media"`
+}
+
+type Distribution struct {
+	ID              string      `json:"id"`
+	ContentID       string      `json:"content_id"`
+	VariantID       string      `json:"variant_id"`
+	SocialAccountID string      `json:"social_account_id"`
+	Platform        string      `json:"platform"`
+	AccountHandle   string      `json:"account_handle"`
+	AccountName     string      `json:"account_name"`
+	Status          string      `json:"status"`
+	QueuePosition   int         `json:"queue_position"`
+	PlannedDate     string      `json:"planned_date"`
+	CaptionOverride *string     `json:"caption_override,omitempty"`
+	MediaOverridden bool        `json:"media_overridden"`
+	PublicCode      string      `json:"public_code"`
+	ContentTitle    string      `json:"content_title,omitempty"`
+	ContentCaption  string      `json:"content_caption,omitempty"`
+	UpdatedAt       string      `json:"updated_at,omitempty"`
+	Media           []MediaItem `json:"media,omitempty"`
+}
+
+type Content struct {
+	ID            string           `json:"id"`
+	Title         string           `json:"title"`
+	Caption       string           `json:"caption"`
+	Notes         string           `json:"notes"`
+	Media         []MediaItem      `json:"media"`
+	Variants      []ContentVariant `json:"variants"`
+	Distributions []Distribution   `json:"distributions"`
+	PublicCode    string           `json:"public_code"`
+	CreatedAt     string           `json:"created_at"`
+	UpdatedAt     string           `json:"updated_at"`
+}
+
+type DashboardData struct {
+	Ready     []Distribution `json:"ready"`
+	Scheduled []Distribution `json:"scheduled"`
+}

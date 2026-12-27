@@ -1,0 +1,559 @@
+package content
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/felrfn/hanabi/pkg/accounts"
+	"github.com/felrfn/hanabi/pkg/models"
+	"github.com/felrfn/hanabi/pkg/publicref"
+	"github.com/felrfn/hanabi/pkg/sqlite"
+)
+
+type Error struct {
+	Code    string
+	Field   string
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func invalid(code, field, message string) error {
+	return &Error{Code: code, Field: field, Message: message}
+}
+
+var platformSet = func() map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, platform := range accounts.Platforms {
+		out[platform.ID] = struct{}{}
+	}
+	return out
+}()
+
+var jakarta = time.FixedZone("Asia/Jakarta", 7*60*60)
+
+type Service struct {
+	store *sqlite.Store
+}
+
+func NewService(store *sqlite.Store) *Service {
+	return &Service{store: store}
+}
+
+type CreateContentInput struct {
+	Title    string   `json:"title"`
+	Caption  string   `json:"caption"`
+	Notes    string   `json:"notes"`
+	MediaIDs []string `json:"media_ids"`
+}
+
+type UpdateContentInput struct {
+	Title    string    `json:"title"`
+	Caption  *string   `json:"caption"`
+	Notes    *string   `json:"notes"`
+	MediaIDs *[]string `json:"media_ids"`
+}
+
+type CreateVariantInput struct {
+	Platform string    `json:"platform"`
+	Caption  *string   `json:"caption"`
+	MediaIDs *[]string `json:"media_ids"`
+}
+
+type UpdateVariantInput struct {
+	Caption  *string   `json:"caption"`
+	MediaIDs *[]string `json:"media_ids"`
+}
+
+type TargetInput struct {
+	GroupIDs   []string `json:"group_ids"`
+	AccountIDs []string `json:"account_ids"`
+}
+
+type TargetResult struct {
+	Content models.Content `json:"content"`
+	Added   int            `json:"added"`
+	Skipped int            `json:"skipped"`
+}
+
+type UpdateDistributionInput struct {
+	Status           *string `json:"status"`
+	PlannedDate      *string `json:"planned_date"`
+	ClearPlannedDate bool    `json:"clear_planned_date"`
+}
+
+type PublicLink struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type PublicReference struct {
+	Code      string       `json:"code"`
+	Type      string       `json:"type"`
+	Title     string       `json:"title"`
+	Links     []PublicLink `json:"links"`
+	UpdatedAt string       `json:"updated_at"`
+}
+
+func normalizeTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || len(title) > 160 {
+		return "", invalid("invalid_content_title", "title", "content title must be 1 to 160 characters")
+	}
+	return title, nil
+}
+
+func (s *Service) newPublicCode(ctx context.Context) (string, error) {
+	for i := 0; i < 10; i++ {
+		code, err := publicref.Generate()
+		if err != nil {
+			return "", err
+		}
+		exists, err := s.store.CodeExists(ctx, code)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return code, nil
+		}
+	}
+	return "", errors.New("could not generate a unique public reference code")
+}
+
+func (s *Service) ListContents(ctx context.Context, workspaceID string) ([]models.Content, error) {
+	return s.store.ListContents(ctx, workspaceID)
+}
+
+func (s *Service) GetContent(ctx context.Context, workspaceID, contentID string) (models.Content, error) {
+	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func (s *Service) CreateContent(ctx context.Context, workspaceID, actor string, input CreateContentInput) (models.Content, error) {
+	title, err := normalizeTitle(input.Title)
+	if err != nil {
+		return models.Content{}, err
+	}
+	code, err := s.newPublicCode(ctx)
+	if err != nil {
+		return models.Content{}, err
+	}
+	id := uuid.NewString()
+	if err := s.store.CreateContent(ctx, sqlite.ContentRecord{
+		ID: id, WorkspaceID: workspaceID, Title: title, Caption: input.Caption, Notes: input.Notes,
+		MediaIDs: input.MediaIDs, PublicCode: code, CreatedAt: time.Now(),
+	}); err != nil {
+		return models.Content{}, invalid("invalid_media", "media_ids", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content.created", "content", id, map[string]any{"title": title})
+	return s.store.GetContent(ctx, workspaceID, id)
+}
+
+func (s *Service) UpdateContent(ctx context.Context, workspaceID, actor, contentID string, input UpdateContentInput) (models.Content, error) {
+	title, err := normalizeTitle(input.Title)
+	if err != nil {
+		return models.Content{}, err
+	}
+	current, err := s.store.GetContent(ctx, workspaceID, contentID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "content not found")
+		}
+		return models.Content{}, err
+	}
+	var captionChange *string
+	if input.Caption != nil && *input.Caption != current.Caption {
+		captionChange = input.Caption
+	}
+	var mediaChange *[]string
+	if input.MediaIDs != nil && !sameStrings(mediaIDsOf(current.Media), *input.MediaIDs) {
+		mediaChange = input.MediaIDs
+	}
+	if err := s.store.UpdateContentSource(ctx, workspaceID, contentID, title, captionChange, input.Notes, mediaChange, time.Now()); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "content not found")
+		}
+		return models.Content{}, invalid("invalid_request", "", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content.updated", "content", contentID, map[string]any{"title": title})
+	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Service) CreateVariant(ctx context.Context, workspaceID, actor, contentID string, input CreateVariantInput) (models.Content, error) {
+	input.Platform = strings.TrimSpace(input.Platform)
+	if _, ok := platformSet[input.Platform]; !ok {
+		return models.Content{}, invalid("invalid_platform", "platform", "unknown platform")
+	}
+	content, err := s.store.GetContent(ctx, workspaceID, contentID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "content not found")
+		}
+		return models.Content{}, err
+	}
+	for _, variant := range content.Variants {
+		if variant.Platform == input.Platform {
+			return models.Content{}, invalid("variant_exists", "platform", "variant already exists for this platform")
+		}
+	}
+	caption := content.Caption
+	if input.Caption != nil {
+		caption = *input.Caption
+	}
+	mediaIDs := mediaIDsOf(content.Media)
+	if input.MediaIDs != nil {
+		mediaIDs = *input.MediaIDs
+	}
+	id := uuid.NewString()
+	if err := s.store.CreateVariant(ctx, workspaceID, sqlite.CreateVariantRecord{
+		ID: id, ContentID: contentID, Platform: input.Platform, Caption: caption, MediaIDs: mediaIDs, Now: time.Now(),
+	}); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return models.Content{}, invalid("variant_exists", "platform", "variant already exists for this platform")
+		}
+		return models.Content{}, invalid("invalid_request", "", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content_variant.created", "content_variant", id, map[string]any{"content_id": contentID, "platform": input.Platform})
+	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func (s *Service) UpdateVariant(ctx context.Context, workspaceID, actor, variantID string, input UpdateVariantInput) (models.Content, error) {
+	if err := s.store.UpdateVariant(ctx, workspaceID, variantID, input.Caption, input.MediaIDs, time.Now()); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "variant not found")
+		}
+		return models.Content{}, invalid("invalid_request", "", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content_variant.updated", "content_variant", variantID, nil)
+	var contentID string
+	if err := s.store.Read.GetContext(ctx, &contentID, `SELECT content_id FROM content_variants WHERE id = ?`, variantID); err != nil {
+		return models.Content{}, err
+	}
+	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func mediaIDsOf(items []models.MediaItem) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.Media.ID)
+	}
+	return out
+}
+
+func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID string, input TargetInput) (TargetResult, error) {
+	content, err := s.store.GetContent(ctx, workspaceID, contentID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return TargetResult{}, invalid("not_found", "", "content not found")
+		}
+		return TargetResult{}, err
+	}
+	settings, err := s.store.WorkspaceSettings(ctx, workspaceID)
+	if err != nil {
+		return TargetResult{}, err
+	}
+	groups, err := s.store.ListGroups(ctx, workspaceID)
+	if err != nil {
+		return TargetResult{}, err
+	}
+	groupMap := make(map[string]models.AccountGroup, len(groups))
+	for _, group := range groups {
+		groupMap[group.ID] = group
+	}
+	profiles, err := s.store.ListProfiles(ctx, workspaceID)
+	if err != nil {
+		return TargetResult{}, err
+	}
+	accountMap := map[string]models.SocialAccount{}
+	for _, profile := range profiles {
+		for _, account := range profile.SocialAccounts {
+			accountMap[account.ID] = account
+		}
+	}
+	selected := make([]string, 0)
+	seenSelected := map[string]bool{}
+	addSelected := func(id string) {
+		if !seenSelected[id] {
+			seenSelected[id] = true
+			selected = append(selected, id)
+		}
+	}
+	for _, groupID := range input.GroupIDs {
+		group, ok := groupMap[groupID]
+		if !ok {
+			return TargetResult{}, invalid("group_not_found", "group_ids", "account group not found")
+		}
+		for _, accountID := range group.AccountIDs {
+			addSelected(accountID)
+		}
+	}
+	for _, accountID := range input.AccountIDs {
+		addSelected(accountID)
+	}
+	existingTargets := map[string]bool{}
+	for _, dist := range content.Distributions {
+		if dist.Status != "cancelled" {
+			existingTargets[dist.SocialAccountID] = true
+		}
+	}
+	variantByPlatform := map[string]string{}
+	for _, variant := range content.Variants {
+		variantByPlatform[variant.Platform] = variant.ID
+	}
+	now := time.Now()
+	today := now.In(jakarta).Format("2006-01-02")
+	records := make([]sqlite.DistributionRecord, 0)
+	added, skipped := 0, 0
+	for _, accountID := range selected {
+		account, ok := accountMap[accountID]
+		if !ok || account.Archived || account.PlatformStatus == "banned" {
+			skipped++
+			continue
+		}
+		if existingTargets[accountID] {
+			skipped++
+			continue
+		}
+		variantID, ok := variantByPlatform[account.Platform]
+		if !ok {
+			contentIDs := mediaIDsOf(content.Media)
+			variantID = uuid.NewString()
+			if err := s.store.CreateVariant(ctx, workspaceID, sqlite.CreateVariantRecord{
+				ID: variantID, ContentID: contentID, Platform: account.Platform, Caption: content.Caption,
+				MediaIDs: contentIDs, Now: now,
+			}); err != nil {
+				return TargetResult{}, err
+			}
+			variantByPlatform[account.Platform] = variantID
+		}
+		position, err := s.store.NextQueuePosition(ctx, accountID)
+		if err != nil {
+			return TargetResult{}, err
+		}
+		unit, value := effectiveInterval(account, settings)
+		var planned *string
+		if unit != "" && value > 0 {
+			base := today
+			latest, err := s.store.LatestPlannedDate(ctx, accountID)
+			if err != nil {
+				return TargetResult{}, err
+			}
+			if latest != nil {
+				base = *latest
+			}
+			next, err := addInterval(base, unit, value)
+			if err != nil {
+				return TargetResult{}, err
+			}
+			planned = &next
+		}
+		code, err := s.newPublicCode(ctx)
+		if err != nil {
+			return TargetResult{}, err
+		}
+		distID := uuid.NewString()
+		records = append(records, sqlite.DistributionRecord{
+			ID: distID, WorkspaceID: workspaceID, ContentID: contentID, VariantID: variantID,
+			SocialAccountID: accountID, Status: "queued", QueuePosition: position,
+			PlannedDate: planned, PublicCode: code, CreatedAt: now,
+		})
+		added++
+	}
+	if len(records) > 0 {
+		if err := s.store.CreateDistributions(ctx, records); err != nil {
+			return TargetResult{}, err
+		}
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content.targets_added", "content", contentID, map[string]any{"added": added, "skipped": skipped})
+	updated, err := s.store.GetContent(ctx, workspaceID, contentID)
+	if err != nil {
+		return TargetResult{}, err
+	}
+	return TargetResult{Content: updated, Added: added, Skipped: skipped}, nil
+}
+
+func effectiveInterval(account models.SocialAccount, settings models.WorkspaceSettings) (string, int) {
+	if account.UploadIntervalUnit != "" && account.UploadIntervalValue > 0 {
+		return account.UploadIntervalUnit, account.UploadIntervalValue
+	}
+	return settings.UploadIntervalUnit, settings.UploadIntervalValue
+}
+
+func addInterval(base, unit string, value int) (string, error) {
+	t, err := time.ParseInLocation("2006-01-02", base, jakarta)
+	if err != nil {
+		return "", err
+	}
+	switch unit {
+	case "days":
+		t = t.AddDate(0, 0, value)
+	case "months":
+		t = t.AddDate(0, value, 0)
+	default:
+		return "", fmt.Errorf("unsupported interval unit %q", unit)
+	}
+	return t.Format("2006-01-02"), nil
+}
+
+func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, distributionID string, input UpdateDistributionInput) (models.Distribution, error) {
+	current, err := s.store.GetDistribution(ctx, workspaceID, distributionID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Distribution{}, invalid("not_found", "", "distribution not found")
+		}
+		return models.Distribution{}, err
+	}
+	var status *string
+	if input.Status != nil {
+		value := strings.TrimSpace(*input.Status)
+		if value != "draft" && value != "queued" && value != "cancelled" {
+			return models.Distribution{}, invalid("invalid_status", "status", "status must be draft, queued, or cancelled")
+		}
+		status = &value
+	}
+	plannedSet := input.ClearPlannedDate || input.PlannedDate != nil
+	var planned *string
+	if input.PlannedDate != nil && !input.ClearPlannedDate {
+		value := strings.TrimSpace(*input.PlannedDate)
+		if value == "" {
+			input.ClearPlannedDate = true
+			plannedSet = true
+		} else {
+			if _, err := time.Parse("2006-01-02", value); err != nil {
+				return models.Distribution{}, invalid("invalid_planned_date", "planned_date", "planned date must use YYYY-MM-DD")
+			}
+			planned = &value
+		}
+	}
+	if input.ClearPlannedDate {
+		planned = nil
+		plannedSet = true
+	}
+	if err := s.store.UpdateDistribution(ctx, workspaceID, distributionID, status, plannedSet, planned, time.Now()); err != nil {
+		return models.Distribution{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "distribution.updated", "distribution", distributionID, nil)
+	_ = current
+	return s.store.GetDistribution(ctx, workspaceID, distributionID)
+}
+
+func (s *Service) ReorderQueue(ctx context.Context, workspaceID, actor, accountID string, orderedIDs []string) ([]models.Distribution, error) {
+	if err := s.store.ReorderQueue(ctx, workspaceID, accountID, orderedIDs, time.Now()); err != nil {
+		return nil, invalid("invalid_queue_order", "distribution_ids", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "queue.reordered", "social_account", accountID, nil)
+	return s.store.ListQueue(ctx, workspaceID, accountID)
+}
+
+func (s *Service) Queue(ctx context.Context, workspaceID, accountID string) ([]models.Distribution, error) {
+	return s.store.ListQueue(ctx, workspaceID, accountID)
+}
+
+func (s *Service) Dashboard(ctx context.Context, workspaceID string) (models.DashboardData, error) {
+	return s.store.Dashboard(ctx, workspaceID, time.Now().In(jakarta).Format("2006-01-02"))
+}
+
+func (s *Service) Calendar(ctx context.Context, workspaceID, month string) ([]models.Distribution, error) {
+	if month == "" {
+		month = time.Now().In(jakarta).Format("2006-01")
+	}
+	start, err := time.ParseInLocation("2006-01", month, jakarta)
+	if err != nil {
+		return nil, invalid("invalid_month", "month", "month must use YYYY-MM")
+	}
+	end := start.AddDate(0, 1, -1)
+	return s.store.Calendar(ctx, workspaceID, start.Format("2006-01-02"), end.Format("2006-01-02"))
+}
+
+func (s *Service) PublicReference(ctx context.Context, rawCode string) (PublicReference, error) {
+	code, err := publicref.Normalize(rawCode)
+	if err != nil {
+		return PublicReference{}, invalid("not_found", "", "reference not found")
+	}
+	workspaceID, entityType, entityID, err := s.store.PublicReference(ctx, code)
+	if errors.Is(err, sqlite.ErrNotFound) {
+		return PublicReference{}, invalid("not_found", "", "reference not found")
+	}
+	if err != nil {
+		return PublicReference{}, err
+	}
+	result := PublicReference{Code: code, Type: entityType, Links: make([]PublicLink, 0)}
+	switch entityType {
+	case "content":
+		content, err := s.store.GetContent(ctx, workspaceID, entityID)
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return PublicReference{}, invalid("not_found", "", "reference not found")
+		}
+		if err != nil {
+			return PublicReference{}, err
+		}
+		published := false
+		for _, d := range content.Distributions {
+			if d.Status == "published" {
+				published = true
+				break
+			}
+		}
+		if !published {
+			return PublicReference{}, invalid("not_found", "", "reference not found")
+		}
+		result.Title = content.Title
+		result.UpdatedAt = content.UpdatedAt
+	case "distribution":
+		dist, err := s.store.GetDistribution(ctx, workspaceID, entityID)
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return PublicReference{}, invalid("not_found", "", "reference not found")
+		}
+		if err != nil {
+			return PublicReference{}, err
+		}
+		if dist.Status != "published" {
+			return PublicReference{}, invalid("not_found", "", "reference not found")
+		}
+		result.Title = dist.ContentTitle
+		result.UpdatedAt = dist.UpdatedAt
+	default:
+		return PublicReference{}, invalid("not_found", "", "reference not found")
+	}
+	return result, nil
+}
+
+func (s *Service) UpdateWorkspaceOptions(ctx context.Context, workspaceID, actor string, maxUploadBytes *int64, allowedMIME *string, intervalUnit *string, intervalValue *int) error {
+	if maxUploadBytes != nil && *maxUploadBytes < 1024 {
+		return invalid("invalid_upload_limit", "max_upload_bytes", "upload limit must be at least 1024 bytes")
+	}
+	if intervalUnit != nil {
+		unit := strings.TrimSpace(*intervalUnit)
+		if unit != "" && unit != "days" && unit != "months" {
+			return invalid("invalid_interval_unit", "upload_interval_unit", "interval unit must be days or months")
+		}
+		*intervalUnit = unit
+		if unit == "" {
+			zero := 0
+			intervalValue = &zero
+		} else if intervalValue == nil || *intervalValue < 1 || *intervalValue > 365 {
+			return invalid("invalid_interval_value", "upload_interval_value", "interval value must be 1 to 365")
+		}
+	}
+	if err := s.store.UpdateWorkspaceOptions(ctx, workspaceID, maxUploadBytes, allowedMIME, intervalUnit, intervalValue, time.Now()); err != nil {
+		return err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "settings.queue_updated", "workspace", workspaceID, nil)
+	return nil
+}

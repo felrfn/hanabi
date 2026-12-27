@@ -273,6 +273,361 @@ a {
   margin: 16px 0 0;
 }
 
+.hb-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hb-page__header {
+  align-items: flex-start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+
+  h2 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.hb-narrow {
+  margin: 0 auto;
+  max-width: 920px;
+  width: 100%;
+}
+
+.hb-toolbar,
+.hb-section-header {
+  margin-bottom: 12px;
+}
+
+.hb-tabs {
+  border-bottom: 1px solid var(--hb-border);
+  display: flex;
+  gap: 4px;
+
+  button {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--hb-text-muted);
+    font-weight: 500;
+    padding: 8px 14px;
+
+    &.is-active {
+      border-bottom-color: var(--hb-accent);
+      color: var(--hb-text);
+      font-weight: 600;
+    }
+  }
+}
+
+.hb-account-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.hb-card__title-row {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+
+  h3,
+  h4 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.hb-card__footer {
+  margin-top: 12px;
+}
+
+.hb-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.hb-badge {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+
+  &--muted {
+    background: var(--hb-surface-muted);
+    color: var(--hb-text-muted);
+  }
+
+  &--active {
+    background: var(--hb-surface-muted);
+    color: var(--hb-success);
+  }
+
+  &--restricted,
+  &--warning {
+    background: var(--hb-surface-muted);
+    color: var(--hb-warning);
+  }
+
+  &--banned {
+    background: var(--hb-surface-muted);
+    color: var(--hb-danger);
+  }
+}
+
+.hb-actions--wrap {
+  flex-wrap: wrap;
+}
+
+.hb-form-actions {
+  border-top: 1px solid var(--hb-border);
+  margin-top: 20px;
+  padding-top: 16px;
+}
+
+.hb-checkbox-grid {
+  display: grid;
+  gap: 6px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  margin-bottom: 12px;
+}
+
+.hb-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.hb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  &__row {
+    align-items: center;
+    border-bottom: 1px solid var(--hb-border);
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+  }
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--hb-accent);
+}
+
+.hb-caption-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.hb-pre-line {
+  white-space: pre-line;
+}
+
+.hb-media-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.hb-thumb {
+  background: var(--hb-surface-muted);
+  border: 1px solid var(--hb-border);
+  border-radius: 6px;
+  display: inline-flex;
+  height: 64px;
+  object-fit: cover;
+  width: 64px;
+}
+
+.hb-thumb--file {
+  align-items: center;
+  color: var(--hb-text-muted);
+  font-size: 10px;
+  justify-content: center;
+  padding: 4px;
+  text-align: center;
+}
+
+.hb-uploader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hb-dropzone {
+  align-items: center;
+  background: transparent;
+  border: 1px dashed var(--hb-border);
+  border-radius: 8px;
+  color: var(--hb-text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  width: 100%;
+
+  &.is-active {
+    border-color: var(--hb-accent);
+  }
+}
+
+.hb-upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  &__row {
+    align-items: center;
+    border: 1px solid var(--hb-border);
+    border-radius: 6px;
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    padding: 8px;
+  }
+
+  &__info {
+    align-items: center;
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+  }
+}
+
+.hb-error-text {
+  color: var(--hb-danger);
+}
+
+.hb-distribution-row {
+  align-items: center;
+  border-bottom: 1px solid var(--hb-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 12px 0;
+
+  &:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  &__main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+}
+
+.hb-calendar-toolbar {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.hb-calendar-layout {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.hb-calendar-grid {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.hb-calendar-weekday {
+  color: var(--hb-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.hb-calendar-cell {
+  align-items: flex-start;
+  background: var(--hb-bg);
+  border: 1px solid var(--hb-border);
+  border-radius: 6px;
+  color: var(--hb-text);
+  display: flex;
+  justify-content: space-between;
+  min-height: 64px;
+  padding: 8px;
+
+  &--empty {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  &.is-selected {
+    outline: 2px solid var(--hb-accent);
+    outline-offset: -1px;
+  }
+
+  &.has-items {
+    background: var(--hb-surface-muted);
+  }
+}
+
+.hb-calendar-count {
+  background: var(--hb-accent);
+  border-radius: 999px;
+  color: var(--hb-on-accent);
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+.hb-calendar-agenda {
+  min-height: 240px;
+
+  h2 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+}
+
+.hb-agenda-item {
+  border-bottom: 1px solid var(--hb-border);
+  color: var(--hb-text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  text-decoration: none;
+}
+
 .btn-primary {
   --bs-btn-bg: var(--hb-accent);
   --bs-btn-border-color: var(--hb-accent);
@@ -324,6 +679,10 @@ a {
 
   .hb-settings-grid,
   .hb-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hb-calendar-layout {
     grid-template-columns: 1fr;
   }
 }

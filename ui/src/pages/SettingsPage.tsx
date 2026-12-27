@@ -19,6 +19,14 @@ type SettingsResponse = {
     credential_key_file: string;
   };
   credential_key: { available: boolean; path: string };
+  settings: {
+    media_root: string;
+    max_upload_bytes: number;
+    allowed_mime_types: string;
+    upload_interval_unit: string;
+    upload_interval_value: number;
+    update_check_enabled: boolean;
+  };
   version: string;
 };
 
@@ -37,11 +45,16 @@ export function SettingsPage() {
   const [passwordForm, setPasswordForm] = useState({ current: "", next: "" });
   const [workspaceSaved, setWorkspaceSaved] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
+  const [intervalUnit, setIntervalUnit] = useState<"" | "days" | "months">("");
+  const [intervalValue, setIntervalValue] = useState(1);
+  const [queueSaved, setQueueSaved] = useState(false);
 
   useEffect(() => {
     if (!settings.data) return;
     setWorkspaceName(settings.data.workspace.name);
     setUsername(settings.data.admin.username);
+    setIntervalUnit((settings.data.settings.upload_interval_unit as "" | "days" | "months") || "");
+    setIntervalValue(settings.data.settings.upload_interval_value || 1);
   }, [settings.data]);
 
   const saveSettings = useMutation({
@@ -54,6 +67,18 @@ export function SettingsPage() {
       setWorkspaceSaved(true);
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
       await queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
+  });
+
+  const saveQueue = useMutation({
+    mutationFn: () =>
+      apiJSON<{ saved: boolean }>("/api/v1/settings", "PATCH", {
+        upload_interval_unit: intervalUnit,
+        upload_interval_value: intervalValue,
+      }),
+    onSuccess: async () => {
+      setQueueSaved(true);
+      await queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
   });
 
@@ -83,6 +108,7 @@ export function SettingsPage() {
 
   const settingsError = saveSettings.error instanceof ApiError ? saveSettings.error : null;
   const passwordError = changePassword.error instanceof ApiError ? changePassword.error : null;
+  const queueError = saveQueue.error instanceof ApiError ? saveQueue.error : null;
 
   if (settings.isLoading) {
     return <p>{intl.formatMessage({ id: "common.loading" })}</p>;
@@ -220,6 +246,51 @@ export function SettingsPage() {
         <Button as="a" href="/api/v1/database/backup" variant="secondary">
           {intl.formatMessage({ id: "settings.data.downloadBackup" })}
         </Button>
+      </section>
+
+      <section className="hb-card">
+        <h2>{intl.formatMessage({ id: "settings.queue.section" })}</h2>
+        {queueSaved && (
+          <Alert variant="success">{intl.formatMessage({ id: "common.saved" })}</Alert>
+        )}
+        {queueError && (
+          <Alert variant="danger">{errorMessage(queueError.code, queueError.message)}</Alert>
+        )}
+        <Form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setQueueSaved(false);
+            saveQueue.mutate();
+          }}
+        >
+          <Form.Group className="mb-3" controlId="settings-queue-interval">
+            <Form.Label>{intl.formatMessage({ id: "settings.queue.interval" })}</Form.Label>
+            <Form.Select
+              value={intervalUnit}
+              onChange={(event) => setIntervalUnit(event.target.value as "" | "days" | "months")}
+            >
+              <option value="">{intl.formatMessage({ id: "settings.queue.inherit" })}</option>
+              <option value="days">{intl.formatMessage({ id: "settings.queue.days" })}</option>
+              <option value="months">{intl.formatMessage({ id: "settings.queue.months" })}</option>
+            </Form.Select>
+            <Form.Text>{intl.formatMessage({ id: "settings.queue.help" })}</Form.Text>
+          </Form.Group>
+          {intervalUnit && (
+            <Form.Group className="mb-3" controlId="settings-queue-interval-value">
+              <Form.Label>{intl.formatMessage({ id: "settings.queue.value" })}</Form.Label>
+              <Form.Control
+                type="number"
+                min={1}
+                max={365}
+                value={intervalValue}
+                onChange={(event) => setIntervalValue(Number(event.target.value))}
+              />
+            </Form.Group>
+          )}
+          <Button type="submit" disabled={saveQueue.isPending}>
+            {intl.formatMessage({ id: "common.save" })}
+          </Button>
+        </Form>
       </section>
 
       <section className="hb-card">

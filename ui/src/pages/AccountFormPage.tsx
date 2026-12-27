@@ -1,0 +1,253 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useState } from "react";
+import { Alert, Button, Form } from "react-bootstrap";
+import { useIntl } from "react-intl";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { RequiredMark } from "src/components/Shared/RequiredMark";
+import type { AccountCategory, AccountProfile, Platform, ProfilePayload } from "src/core/accounts";
+import { ApiError, apiFetch, apiJSON } from "src/core/api";
+import { useErrorMessage } from "src/core/i18n";
+
+export function AccountFormPage() {
+  const intl = useIntl();
+  const errorMessage = useErrorMessage();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { profileId } = useParams();
+  const editing = Boolean(profileId);
+  const platforms = useQuery({
+    queryKey: ["platforms"],
+    queryFn: () => apiFetch<{ platforms: Platform[] }>("/api/v1/platforms"),
+  });
+  const categories = useQuery({
+    queryKey: ["categories"],
+    queryFn: () => apiFetch<{ categories: AccountCategory[] }>("/api/v1/categories"),
+  });
+  const profile = useQuery({
+    queryKey: ["profile", profileId],
+    queryFn: () => apiFetch<{ profile: AccountProfile }>(`/api/v1/accounts/${profileId}`),
+    enabled: editing,
+  });
+
+  const [form, setForm] = useState({
+    name: "",
+    login_identifier: "",
+    login_method: "password" as "password" | "google_sso",
+    password: "",
+    credential_notes: "",
+    account_notes: "",
+    platforms: [] as string[],
+    category_ids: [] as string[],
+    archived: false,
+  });
+
+  useEffect(() => {
+    if (!profile.data) return;
+    const p = profile.data.profile;
+    setForm((current) => ({
+      ...current,
+      name: p.name,
+      login_identifier: p.login_identifier,
+      login_method: p.login_method,
+      account_notes: p.account_notes,
+      archived: p.archived,
+    }));
+  }, [profile.data]);
+
+  const toggle = (key: "platforms" | "category_ids", id: string) =>
+    setForm((current) => ({
+      ...current,
+      [key]: current[key].includes(id)
+        ? current[key].filter((item) => item !== id)
+        : [...current[key], id],
+    }));
+
+  const save = useMutation({
+    mutationFn: (payload: ProfilePayload) =>
+      editing
+        ? apiJSON<{ profile: AccountProfile }>(`/api/v1/accounts/${profileId}`, "PATCH", payload)
+        : apiJSON<{ profile: AccountProfile }>("/api/v1/accounts", "POST", payload),
+    onSuccess: async (data) => {
+      await queryClient.invalidateQueries({ queryKey: ["profiles"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile", data.profile.id] });
+      navigate(`/accounts/${data.profile.id}`);
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const payload: ProfilePayload = {
+      name: form.name,
+      login_identifier: form.login_identifier,
+      login_method: form.login_method,
+      account_notes: form.account_notes,
+      platforms: editing ? [] : form.platforms,
+      category_ids: form.category_ids,
+      archived: form.archived,
+    };
+    if (form.password) payload.password = form.password;
+    if (form.credential_notes) payload.credential_notes = form.credential_notes;
+    save.mutate(payload);
+  };
+
+  const error = save.error instanceof ApiError ? save.error : null;
+  const categoryList = (categories.data?.categories ?? []).filter((c) => !c.archived);
+
+  return (
+    <div className="hb-page hb-narrow">
+      <div className="hb-page__header">
+        <h2>
+          {intl.formatMessage({
+            id: editing ? "accounts.form.editTitle" : "accounts.form.createTitle",
+          })}
+        </h2>
+        <Link to={editing && profileId ? `/accounts/${profileId}` : "/accounts"}>
+          {intl.formatMessage({ id: "common.cancel" })}
+        </Link>
+      </div>
+      <Form className="hb-card" onSubmit={submit}>
+        {error && <Alert variant="danger">{errorMessage(error.code, error.message)}</Alert>}
+        <div className="hb-form-grid">
+          <Form.Group controlId="account-name">
+            <Form.Label>
+              {intl.formatMessage({ id: "accounts.form.name" })}
+              <RequiredMark />
+            </Form.Label>
+            <Form.Control
+              value={form.name}
+              onChange={(event) => setForm({ ...form, name: event.target.value })}
+              required
+            />
+          </Form.Group>
+          <Form.Group controlId="account-login-identifier">
+            <Form.Label>
+              {intl.formatMessage({ id: "accounts.form.loginIdentifier" })}
+              <RequiredMark />
+            </Form.Label>
+            <Form.Control
+              value={form.login_identifier}
+              onChange={(event) => setForm({ ...form, login_identifier: event.target.value })}
+              required
+            />
+          </Form.Group>
+          <Form.Group controlId="account-login-method">
+            <Form.Label>
+              {intl.formatMessage({ id: "accounts.form.loginMethod" })}
+              <RequiredMark />
+            </Form.Label>
+            <Form.Select
+              value={form.login_method}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  login_method: event.target.value as "password" | "google_sso",
+                })
+              }
+            >
+              <option value="password">
+                {intl.formatMessage({ id: "accounts.method.password" })}
+              </option>
+              <option value="google_sso">
+                {intl.formatMessage({ id: "accounts.method.googleSso" })}
+              </option>
+            </Form.Select>
+          </Form.Group>
+          {form.login_method === "password" && (
+            <Form.Group controlId="account-password">
+              <Form.Label>
+                {intl.formatMessage({ id: "accounts.form.password" })}
+                {!editing && <RequiredMark />}
+              </Form.Label>
+              <Form.Control
+                type="password"
+                value={form.password}
+                onChange={(event) => setForm({ ...form, password: event.target.value })}
+                autoComplete="new-password"
+                required={!editing}
+              />
+              {editing && (
+                <Form.Text>
+                  {intl.formatMessage({ id: "accounts.form.passwordEditHelp" })}
+                </Form.Text>
+              )}
+            </Form.Group>
+          )}
+          <Form.Group controlId="account-credential-notes">
+            <Form.Label>{intl.formatMessage({ id: "accounts.form.credentialNotes" })}</Form.Label>
+            <Form.Control
+              value={form.credential_notes}
+              onChange={(event) => setForm({ ...form, credential_notes: event.target.value })}
+            />
+            <Form.Text>{intl.formatMessage({ id: "accounts.form.credentialNotesHelp" })}</Form.Text>
+          </Form.Group>
+          <Form.Group controlId="account-notes">
+            <Form.Label>{intl.formatMessage({ id: "accounts.form.accountNotes" })}</Form.Label>
+            <Form.Control
+              value={form.account_notes}
+              onChange={(event) => setForm({ ...form, account_notes: event.target.value })}
+            />
+          </Form.Group>
+        </div>
+
+        {!editing && (
+          <>
+            <h3 className="hb-subheading">
+              {intl.formatMessage({ id: "accounts.form.platforms" })}
+              <RequiredMark />
+            </h3>
+            <div className="hb-checkbox-grid">
+              {platforms.data?.platforms.map((platform) => (
+                <Form.Check
+                  key={platform.id}
+                  type="checkbox"
+                  id={`account-platform-${platform.id}`}
+                  checked={form.platforms.includes(platform.id)}
+                  onChange={() => toggle("platforms", platform.id)}
+                  label={platform.name}
+                />
+              ))}
+            </div>
+          </>
+        )}
+        {editing && (
+          <p className="hb-muted">
+            {intl.formatMessage({ id: "accounts.form.platformsEditHelp" })}
+          </p>
+        )}
+
+        <h3 className="hb-subheading">{intl.formatMessage({ id: "accounts.form.categories" })}</h3>
+        <div className="hb-checkbox-grid">
+          {categoryList.map((category) => (
+            <Form.Check
+              key={category.id}
+              type="checkbox"
+              id={`account-category-${category.id}`}
+              checked={form.category_ids.includes(category.id)}
+              onChange={() => toggle("category_ids", category.id)}
+              label={category.name}
+            />
+          ))}
+        </div>
+
+        {editing && (
+          <Form.Check
+            className="mt-3"
+            type="checkbox"
+            id="account-archived"
+            checked={form.archived}
+            onChange={(event) => setForm({ ...form, archived: event.target.checked })}
+            label={intl.formatMessage({ id: "accounts.form.archived" })}
+          />
+        )}
+
+        <div className="hb-form-actions">
+          <Button type="submit" disabled={save.isPending}>
+            {intl.formatMessage({
+              id: save.isPending ? "accounts.form.saving" : "accounts.form.save",
+            })}
+          </Button>
+        </div>
+      </Form>
+    </div>
+  );
+}

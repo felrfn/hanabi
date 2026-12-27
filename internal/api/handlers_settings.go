@@ -66,8 +66,12 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		WorkspaceName *string `json:"workspace_name"`
-		Username      *string `json:"username"`
+		WorkspaceName       *string `json:"workspace_name"`
+		Username            *string `json:"username"`
+		MaxUploadBytes      *int64  `json:"max_upload_bytes"`
+		AllowedMIMETypes    *string `json:"allowed_mime_types"`
+		UploadIntervalUnit  *string `json:"upload_interval_unit"`
+		UploadIntervalValue *int    `json:"upload_interval_value"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
@@ -108,6 +112,13 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		admin.Username = username
 		changes["username"] = username
 	}
+	if req.MaxUploadBytes != nil || req.AllowedMIMETypes != nil || req.UploadIntervalUnit != nil || req.UploadIntervalValue != nil {
+		if err := s.content.UpdateWorkspaceOptions(r.Context(), admin.WorkspaceID, admin.Username, req.MaxUploadBytes, req.AllowedMIMETypes, req.UploadIntervalUnit, req.UploadIntervalValue); err != nil {
+			writeContentError(w, err)
+			return
+		}
+		changes["workspace_options"] = true
+	}
 	if len(changes) > 0 {
 		_ = s.store.LogActivity(r.Context(), admin.WorkspaceID, admin.Username, "settings.updated", "workspace", admin.WorkspaceID, changes)
 	}
@@ -133,6 +144,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	err := s.auth.ChangePassword(r.Context(), admin, req.CurrentPassword, req.NewPassword)
 	switch {
 	case err == nil:
+		_ = s.sessions.LockCredentials(w, r)
 		writeJSON(w, http.StatusOK, map[string]any{"saved": true})
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeError(w, http.StatusBadRequest, "invalid_current_password", "current password is incorrect")

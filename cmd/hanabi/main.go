@@ -20,8 +20,12 @@ import (
 	"github.com/felrfn/hanabi/internal/build"
 	"github.com/felrfn/hanabi/internal/config"
 	"github.com/felrfn/hanabi/internal/web"
+	"github.com/felrfn/hanabi/pkg/accounts"
 	"github.com/felrfn/hanabi/pkg/auth"
 	"github.com/felrfn/hanabi/pkg/backup"
+	"github.com/felrfn/hanabi/pkg/content"
+	"github.com/felrfn/hanabi/pkg/credentials"
+	"github.com/felrfn/hanabi/pkg/media"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -96,8 +100,15 @@ func runServe(args []string) error {
 		return err
 	}
 	authSvc := auth.NewService(store)
+	vault := credentials.NewVault(cfg.CredentialKeyFile)
+	if err := vault.Load(); err != nil {
+		log.Printf("credential vault locked: %v", err)
+	}
+	accountsSvc := accounts.NewService(store, vault)
+	contentSvc := content.NewService(store)
+	mediaSvc := media.NewService(store)
 	sessions := auth.NewSessionManager(secret, cfg.SecureCookies)
-	server := api.NewServer(cfg, store, setupSvc, authSvc, sessions, web.New(), build.Version)
+	server := api.NewServer(cfg, store, setupSvc, authSvc, accountsSvc, contentSvc, mediaSvc, vault, sessions, web.New(), build.Version)
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           server.Router(),

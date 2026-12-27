@@ -1,0 +1,497 @@
+package accounts
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/felrfn/hanabi/pkg/credentials"
+	"github.com/felrfn/hanabi/pkg/models"
+	"github.com/felrfn/hanabi/pkg/sqlite"
+)
+
+type Error struct {
+	Code    string
+	Field   string
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func invalid(code, field, message string) error {
+	return &Error{Code: code, Field: field, Message: message}
+}
+
+var Platforms = []models.PlatformInfo{
+	{ID: "instagram", Name: "Instagram", Capability: "manual"},
+	{ID: "tiktok", Name: "TikTok", Capability: "manual"},
+	{ID: "x", Name: "X (Twitter)", Capability: "manual"},
+	{ID: "threads", Name: "Threads", Capability: "manual"},
+	{ID: "bluesky", Name: "Bluesky", Capability: "manual"},
+	{ID: "mastodon", Name: "Mastodon", Capability: "manual"},
+	{ID: "telegram", Name: "Telegram", Capability: "manual"},
+}
+
+var platformSet = func() map[string]struct{} {
+	out := make(map[string]struct{}, len(Platforms))
+	for _, platform := range Platforms {
+		out[platform.ID] = struct{}{}
+	}
+	return out
+}()
+
+type Service struct {
+	store *sqlite.Store
+	vault *credentials.Vault
+}
+
+func NewService(store *sqlite.Store, vault *credentials.Vault) *Service {
+	return &Service{store: store, vault: vault}
+}
+
+type ProfileInput struct {
+	Name            string   `json:"name"`
+	LoginIdentifier string   `json:"login_identifier"`
+	LoginMethod     string   `json:"login_method"`
+	Password        *string  `json:"password"`
+	CredentialNotes *string  `json:"credential_notes"`
+	AccountNotes    string   `json:"account_notes"`
+	Platforms       []string `json:"platforms"`
+	CategoryIDs     []string `json:"category_ids"`
+	Archived        bool     `json:"archived"`
+}
+
+type SocialAccountInput struct {
+	Handle              *string  `json:"handle"`
+	DisplayName         *string  `json:"display_name"`
+	PlatformStatus      *string  `json:"platform_status"`
+	Archived            *bool    `json:"archived"`
+	UploadIntervalUnit  *string  `json:"upload_interval_unit"`
+	UploadIntervalValue *int     `json:"upload_interval_value"`
+	CategoryIDs         []string `json:"category_ids"`
+}
+
+type OverrideInput struct {
+	LoginMethod     string  `json:"login_method"`
+	LoginIdentifier string  `json:"login_identifier"`
+	Password        *string `json:"password"`
+	CredentialNotes *string `json:"credential_notes"`
+}
+
+type RevealResult struct {
+	LoginMethod     string `json:"login_method"`
+	LoginIdentifier string `json:"login_identifier"`
+	Password        string `json:"password,omitempty"`
+	CredentialNotes string `json:"credential_notes,omitempty"`
+	UsingOverride   bool   `json:"using_override"`
+}
+
+func (s *Service) ListCategories(ctx context.Context, workspaceID string) ([]models.AccountCategory, error) {
+	return s.store.ListCategories(ctx, workspaceID)
+}
+
+func (s *Service) CreateCategory(ctx context.Context, workspaceID, actor, name string) (models.AccountCategory, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 80 {
+		return models.AccountCategory{}, invalid("invalid_category_name", "name", "category name must be 1 to 80 characters")
+	}
+	id := uuid.NewString()
+	if err := s.store.CreateCategory(ctx, workspaceID, id, name, time.Now()); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return models.AccountCategory{}, invalid("category_exists", "name", "category name already exists")
+		}
+		return models.AccountCategory{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_category.created", "account_category", id, map[string]any{"name": name})
+	return models.AccountCategory{ID: id, Name: name}, nil
+}
+
+func (s *Service) UpdateCategory(ctx context.Context, workspaceID, actor, id, name string, archived bool) error {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 80 {
+		return invalid("invalid_category_name", "name", "category name must be 1 to 80 characters")
+	}
+	if err := s.store.UpdateCategory(ctx, workspaceID, id, name, archived, time.Now()); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return invalid("not_found", "", "category not found")
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return invalid("category_exists", "name", "category name already exists")
+		}
+		return err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_category.updated", "account_category", id, map[string]any{"name": name, "archived": archived})
+	return nil
+}
+
+func (s *Service) ListProfiles(ctx context.Context, workspaceID string) ([]models.AccountProfile, error) {
+	return s.store.ListProfiles(ctx, workspaceID)
+}
+
+func (s *Service) GetProfile(ctx context.Context, workspaceID, profileID string) (models.AccountProfile, error) {
+	return s.store.GetProfile(ctx, workspaceID, profileID)
+}
+
+func normalizeProfileInput(input *ProfileInput, creating bool) error {
+	input.Name = strings.TrimSpace(input.Name)
+	input.LoginIdentifier = strings.TrimSpace(input.LoginIdentifier)
+	input.LoginMethod = strings.TrimSpace(input.LoginMethod)
+	input.AccountNotes = strings.TrimSpace(input.AccountNotes)
+	if input.Name == "" || len(input.Name) > 120 {
+		return invalid("invalid_profile_name", "name", "profile name must be 1 to 120 characters")
+	}
+	if input.LoginIdentifier == "" {
+		return invalid("invalid_login_identifier", "login_identifier", "login identifier is required")
+	}
+	if input.LoginMethod != "password" && input.LoginMethod != "google_sso" {
+		return invalid("invalid_login_method", "login_method", "login method must be password or google_sso")
+	}
+	if creating {
+		seen := make(map[string]struct{}, len(input.Platforms))
+		for _, platform := range input.Platforms {
+			if _, ok := platformSet[platform]; !ok {
+				return invalid("invalid_platform", "platforms", "unknown platform")
+			}
+			if _, dup := seen[platform]; dup {
+				return invalid("duplicate_platform", "platforms", "platform must be unique per profile")
+			}
+			seen[platform] = struct{}{}
+		}
+		if len(seen) == 0 {
+			return invalid("platform_required", "platforms", "select at least one platform")
+		}
+	}
+	if input.LoginMethod == "password" && creating && (input.Password == nil || *input.Password == "") {
+		return invalid("password_required", "password", "password is required for password login")
+	}
+	return nil
+}
+
+func (s *Service) CreateProfile(ctx context.Context, workspaceID, actor string, input ProfileInput) (models.AccountProfile, error) {
+	if err := normalizeProfileInput(&input, true); err != nil {
+		return models.AccountProfile{}, err
+	}
+	passwordCipher := ""
+	notesCipher := ""
+	var err error
+	if input.Password != nil && *input.Password != "" {
+		passwordCipher, err = s.vault.Encrypt(*input.Password)
+		if err != nil {
+			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+		}
+	}
+	if input.CredentialNotes != nil && *input.CredentialNotes != "" {
+		notesCipher, err = s.vault.Encrypt(*input.CredentialNotes)
+		if err != nil {
+			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+		}
+	}
+	id := uuid.NewString()
+	if err := s.store.CreateProfile(ctx, sqlite.CreateProfileRecord{
+		ID:                        id,
+		WorkspaceID:               workspaceID,
+		Name:                      input.Name,
+		LoginIdentifier:           input.LoginIdentifier,
+		LoginMethod:               input.LoginMethod,
+		PasswordCiphertext:        passwordCipher,
+		CredentialNotesCiphertext: notesCipher,
+		AccountNotes:              input.AccountNotes,
+		Platforms:                 input.Platforms,
+		CategoryIDs:               input.CategoryIDs,
+		CreatedAt:                 time.Now(),
+	}); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return models.AccountProfile{}, invalid("profile_conflict", "platforms", "platform already exists on this profile")
+		}
+		return models.AccountProfile{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_profile.created", "account_profile", id, map[string]any{"name": input.Name})
+	return s.store.GetProfile(ctx, workspaceID, id)
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, workspaceID, actor, profileID string, input ProfileInput) (models.AccountProfile, error) {
+	if err := normalizeProfileInput(&input, false); err != nil {
+		return models.AccountProfile{}, err
+	}
+	if _, err := s.store.GetProfile(ctx, workspaceID, profileID); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.AccountProfile{}, invalid("not_found", "", "account profile not found")
+		}
+		return models.AccountProfile{}, err
+	}
+	currentCreds, err := s.store.ProfileCredentialsByID(ctx, workspaceID, profileID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.AccountProfile{}, invalid("not_found", "", "account profile not found")
+		}
+		return models.AccountProfile{}, err
+	}
+	passwordCipher := currentCreds.PasswordCiphertext
+	notesCipher := currentCreds.CredentialNotesCiphertext
+	if input.LoginMethod == "google_sso" {
+		passwordCipher = ""
+	} else if input.Password != nil && *input.Password != "" {
+		passwordCipher, err = s.vault.Encrypt(*input.Password)
+		if err != nil {
+			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+		}
+	} else if passwordCipher == "" {
+		return models.AccountProfile{}, invalid("password_required", "password", "password is required for password login")
+	}
+	if input.CredentialNotes != nil {
+		if *input.CredentialNotes == "" {
+			notesCipher = ""
+		} else {
+			notesCipher, err = s.vault.Encrypt(*input.CredentialNotes)
+			if err != nil {
+				return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+			}
+		}
+	}
+	if err := s.store.UpdateProfile(ctx, workspaceID, profileID, input.Name, input.LoginIdentifier,
+		input.LoginMethod, passwordCipher, notesCipher, input.AccountNotes, input.Archived, time.Now()); err != nil {
+		return models.AccountProfile{}, err
+	}
+	metadata := map[string]any{"name": input.Name, "archived": input.Archived}
+	if input.Password != nil && *input.Password != "" {
+		metadata["password_changed"] = true
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_profile.updated", "account_profile", profileID, metadata)
+	return s.store.GetProfile(ctx, workspaceID, profileID)
+}
+
+func (s *Service) UpdateSocialAccount(ctx context.Context, workspaceID, actor, accountID string, input SocialAccountInput) (models.AccountProfile, error) {
+	record, err := s.store.GetSocialAccountRecord(ctx, workspaceID, accountID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.AccountProfile{}, invalid("not_found", "", "social account not found")
+		}
+		return models.AccountProfile{}, err
+	}
+	handle := record.Handle
+	if input.Handle != nil {
+		handle = strings.TrimSpace(*input.Handle)
+	}
+	displayName := record.DisplayName
+	if input.DisplayName != nil {
+		displayName = strings.TrimSpace(*input.DisplayName)
+	}
+	status := record.PlatformStatus
+	if input.PlatformStatus != nil {
+		status = strings.TrimSpace(*input.PlatformStatus)
+	}
+	if status != "active" && status != "restricted" && status != "banned" {
+		return models.AccountProfile{}, invalid("invalid_platform_status", "platform_status", "platform status must be active, restricted, or banned")
+	}
+	archived := record.Archived
+	if input.Archived != nil {
+		archived = *input.Archived
+	}
+	unit := record.UploadIntervalUnit
+	if input.UploadIntervalUnit != nil {
+		unit = strings.TrimSpace(*input.UploadIntervalUnit)
+	}
+	if unit != "" && unit != "days" && unit != "months" {
+		return models.AccountProfile{}, invalid("invalid_interval_unit", "upload_interval_unit", "interval unit must be days or months")
+	}
+	value := record.UploadIntervalValue
+	if input.UploadIntervalValue != nil {
+		value = *input.UploadIntervalValue
+	}
+	if unit == "" {
+		value = 0
+	} else if value < 1 || value > 365 {
+		return models.AccountProfile{}, invalid("invalid_interval_value", "upload_interval_value", "interval value must be 1 to 365")
+	}
+	categoryIDs := input.CategoryIDs
+	if categoryIDs == nil {
+		categoryIDs = categoriesIDs(record, s, ctx)
+	}
+	if err := s.store.UpdateSocialAccount(ctx, workspaceID, accountID, handle, displayName, status, archived, unit, value, categoryIDs, time.Now()); err != nil {
+		return models.AccountProfile{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "social_account.updated", "social_account", accountID, map[string]any{
+		"platform_status": status, "archived": archived, "interval_unit": unit, "interval_value": value,
+	})
+	return s.store.GetProfile(ctx, workspaceID, record.ProfileID)
+}
+
+func categoriesIDs(record models.SocialAccountRecord, s *Service, ctx context.Context) []string {
+	profile, err := s.store.GetProfile(ctx, record.WorkspaceID, record.ProfileID)
+	if err != nil {
+		return nil
+	}
+	for _, account := range profile.SocialAccounts {
+		if account.ID == record.ID {
+			ids := make([]string, 0, len(account.Categories))
+			for _, category := range account.Categories {
+				ids = append(ids, category.ID)
+			}
+			return ids
+		}
+	}
+	return nil
+}
+
+func (s *Service) SetCredentialOverride(ctx context.Context, workspaceID, actor, accountID string, input OverrideInput) (models.AccountProfile, error) {
+	record, err := s.store.GetSocialAccountRecord(ctx, workspaceID, accountID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.AccountProfile{}, invalid("not_found", "", "social account not found")
+		}
+		return models.AccountProfile{}, err
+	}
+	input.LoginMethod = strings.TrimSpace(input.LoginMethod)
+	input.LoginIdentifier = strings.TrimSpace(input.LoginIdentifier)
+	if input.LoginMethod != "password" && input.LoginMethod != "google_sso" {
+		return models.AccountProfile{}, invalid("invalid_login_method", "login_method", "login method must be password or google_sso")
+	}
+	if input.LoginIdentifier == "" {
+		return models.AccountProfile{}, invalid("invalid_login_identifier", "login_identifier", "login identifier is required")
+	}
+	passwordCipher := ""
+	if input.LoginMethod == "password" {
+		if input.Password == nil || *input.Password == "" {
+			return models.AccountProfile{}, invalid("password_required", "password", "password is required for password login")
+		}
+		passwordCipher, err = s.vault.Encrypt(*input.Password)
+		if err != nil {
+			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+		}
+	}
+	notesCipher := ""
+	if input.CredentialNotes != nil && *input.CredentialNotes != "" {
+		notesCipher, err = s.vault.Encrypt(*input.CredentialNotes)
+		if err != nil {
+			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+		}
+	}
+	if err := s.store.SetCredentialOverride(ctx, workspaceID, accountID, input.LoginMethod, input.LoginIdentifier, passwordCipher, notesCipher, time.Now()); err != nil {
+		return models.AccountProfile{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "social_account.credentials_overridden", "social_account", accountID, nil)
+	return s.store.GetProfile(ctx, workspaceID, record.ProfileID)
+}
+
+func (s *Service) ClearCredentialOverride(ctx context.Context, workspaceID, actor, accountID string) (models.AccountProfile, error) {
+	record, err := s.store.GetSocialAccountRecord(ctx, workspaceID, accountID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.AccountProfile{}, invalid("not_found", "", "social account not found")
+		}
+		return models.AccountProfile{}, err
+	}
+	if err := s.store.ClearCredentialOverride(ctx, workspaceID, accountID, time.Now()); err != nil {
+		return models.AccountProfile{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "social_account.credentials_override_removed", "social_account", accountID, nil)
+	return s.store.GetProfile(ctx, workspaceID, record.ProfileID)
+}
+
+func (s *Service) RevealProfileCredentials(ctx context.Context, workspaceID, profileID string) (RevealResult, error) {
+	rec, err := s.store.ProfileCredentialsByID(ctx, workspaceID, profileID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return RevealResult{}, invalid("not_found", "", "account profile not found")
+		}
+		return RevealResult{}, err
+	}
+	return s.decrypt(rec.LoginMethod, rec.LoginIdentifier, rec.PasswordCiphertext, rec.CredentialNotesCiphertext, false)
+}
+
+func (s *Service) RevealSocialAccountCredentials(ctx context.Context, workspaceID, accountID string) (RevealResult, error) {
+	record, err := s.store.GetSocialAccountRecord(ctx, workspaceID, accountID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return RevealResult{}, invalid("not_found", "", "social account not found")
+		}
+		return RevealResult{}, err
+	}
+	if record.OverrideLoginMethod != "" {
+		return s.decrypt(record.OverrideLoginMethod, record.OverrideLoginIdentifier, record.OverridePasswordCiphertext, record.OverrideNotesCiphertext, true)
+	}
+	rec, err := s.store.ProfileCredentialsByID(ctx, workspaceID, record.ProfileID)
+	if err != nil {
+		return RevealResult{}, err
+	}
+	return s.decrypt(rec.LoginMethod, rec.LoginIdentifier, rec.PasswordCiphertext, rec.CredentialNotesCiphertext, false)
+}
+
+func (s *Service) decrypt(method, identifier, passwordCipher, notesCipher string, override bool) (RevealResult, error) {
+	result := RevealResult{LoginMethod: method, LoginIdentifier: identifier, UsingOverride: override}
+	if passwordCipher != "" {
+		password, err := s.vault.Decrypt(passwordCipher)
+		if err != nil {
+			return RevealResult{}, invalid("vault_locked", "", "credential vault is locked or the key is invalid")
+		}
+		result.Password = password
+	}
+	if notesCipher != "" {
+		notes, err := s.vault.Decrypt(notesCipher)
+		if err != nil {
+			return RevealResult{}, invalid("vault_locked", "", "credential vault is locked or the key is invalid")
+		}
+		result.CredentialNotes = notes
+	}
+	return result, nil
+}
+
+func (s *Service) ListGroups(ctx context.Context, workspaceID string) ([]models.AccountGroup, error) {
+	return s.store.ListGroups(ctx, workspaceID)
+}
+
+func validateGroupName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 120 {
+		return "", invalid("invalid_group_name", "name", "group name must be 1 to 120 characters")
+	}
+	return name, nil
+}
+
+func (s *Service) CreateGroup(ctx context.Context, workspaceID, actor, name string, accountIDs []string) (models.AccountGroup, error) {
+	name, err := validateGroupName(name)
+	if err != nil {
+		return models.AccountGroup{}, err
+	}
+	id := uuid.NewString()
+	if err := s.store.CreateGroup(ctx, workspaceID, id, name, accountIDs, time.Now()); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return models.AccountGroup{}, invalid("group_exists", "name", "group name already exists")
+		}
+		return models.AccountGroup{}, invalid("invalid_member", "account_ids", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_group.created", "account_group", id, map[string]any{"name": name})
+	return s.store.GetGroup(ctx, workspaceID, id)
+}
+
+func (s *Service) UpdateGroup(ctx context.Context, workspaceID, actor, groupID, name string, archived bool, accountIDs []string) (models.AccountGroup, error) {
+	name, err := validateGroupName(name)
+	if err != nil {
+		return models.AccountGroup{}, err
+	}
+	if err := s.store.UpdateGroup(ctx, workspaceID, groupID, name, archived, accountIDs, time.Now()); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.AccountGroup{}, invalid("not_found", "", "group not found")
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return models.AccountGroup{}, invalid("group_exists", "name", "group name already exists")
+		}
+		return models.AccountGroup{}, invalid("invalid_member", "account_ids", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_group.updated", "account_group", groupID, map[string]any{"name": name, "archived": archived})
+	return s.store.GetGroup(ctx, workspaceID, groupID)
+}
+
+func (s *Service) DeleteGroup(ctx context.Context, workspaceID, actor, groupID string) error {
+	if err := s.store.DeleteGroup(ctx, workspaceID, groupID); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return invalid("not_found", "", "group not found")
+		}
+		return err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "account_group.deleted", "account_group", groupID, nil)
+	return nil
+}

@@ -1,0 +1,657 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/felrfn/hanabi/pkg/models"
+)
+
+type MediaRecord struct {
+	ID           string
+	WorkspaceID  string
+	RelativePath string
+	OriginalName string
+	MimeType     string
+	SizeBytes    int64
+	CreatedAt    time.Time
+	CreatedBy    string
+}
+
+func (s *Store) CreateMediaAsset(ctx context.Context, rec MediaRecord) error {
+	_, err := s.Write.ExecContext(ctx, `
+		INSERT INTO media_assets (id, workspace_id, relative_path, original_name, mime_type, size_bytes, created_at, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.WorkspaceID, rec.RelativePath, rec.OriginalName, rec.MimeType, rec.SizeBytes,
+		rec.CreatedAt.UTC().Format(time.RFC3339Nano), rec.CreatedBy)
+	return err
+}
+
+func (s *Store) GetMediaRecord(ctx context.Context, workspaceID, mediaID string) (MediaRecord, error) {
+	var rec MediaRecord
+	var created string
+	err := s.Read.QueryRowContext(ctx, `
+		SELECT id, workspace_id, relative_path, original_name, mime_type, size_bytes, created_at, created_by
+		FROM media_assets WHERE id = ? AND workspace_id = ?`, mediaID, workspaceID).
+		Scan(&rec.ID, &rec.WorkspaceID, &rec.RelativePath, &rec.OriginalName, &rec.MimeType, &rec.SizeBytes, &created, &rec.CreatedBy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return rec, ErrNotFound
+	}
+	if err != nil {
+		return rec, err
+	}
+	rec.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	return rec, nil
+}
+
+type ContentRecord struct {
+	ID          string
+	WorkspaceID string
+	Title       string
+	Caption     string
+	Notes       string
+	MediaIDs    []string
+	PublicCode  string
+	CreatedAt   time.Time
+}
+
+func (s *Store) CreateContent(ctx context.Context, rec ContentRecord) error {
+	ts := rec.CreatedAt.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO contents (id, workspace_id, title, caption, notes, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.WorkspaceID, rec.Title, rec.Caption, rec.Notes, ts, ts); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO public_refs (code, workspace_id, entity_type, entity_id, created_at)
+		VALUES (?, ?, 'content', ?, ?)`, rec.PublicCode, rec.WorkspaceID, rec.ID, ts); err != nil {
+		return err
+	}
+	if err := replaceListedMediaTx(ctx, tx, "content_media_items", "content_id", rec.ID, rec.MediaIDs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func replaceListedMediaTx(ctx context.Context, tx sqlxExecer, table, ownerCol, ownerID string, mediaIDs []string) error {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s = ?`, table, ownerCol), ownerID); err != nil {
+		return err
+	}
+	for pos, mediaID := range mediaIDs {
+		result, err := tx.ExecContext(ctx, fmt.Sprintf(`
+			INSERT INTO %s (id, %s, media_id, position)
+			SELECT ?, ?, id, ? FROM media_assets WHERE id = ?`, table, ownerCol), uuid.NewString(), ownerID, pos, mediaID)
+		if err != nil {
+			return err
+		}
+		affected, _ := result.RowsAffected()
+		if affected == 0 {
+			return fmt.Errorf("media %s not found", mediaID)
+		}
+	}
+	return nil
+}
+
+func (s *Store) GetContent(ctx context.Context, workspaceID, contentID string) (models.Content, error) {
+	var content models.Content
+	var created, updated string
+	err := s.Read.QueryRowContext(ctx, `
+		SELECT c.id, c.title, c.caption, c.notes, c.created_at, c.updated_at,
+		       COALESCE((SELECT code FROM public_refs WHERE entity_type = 'content' AND entity_id = c.id), '')
+		FROM contents c WHERE c.id = ? AND c.workspace_id = ?`, contentID, workspaceID).
+		Scan(&content.ID, &content.Title, &content.Caption, &content.Notes, &created, &updated, &content.PublicCode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return content, ErrNotFound
+	}
+	if err != nil {
+		return content, err
+	}
+	content.CreatedAt, content.UpdatedAt = created, updated
+	content.Media, err = s.mediaItems(ctx, "content_media_items", "content_id", content.ID)
+	if err != nil {
+		return content, err
+	}
+	content.Variants, err = s.contentVariants(ctx, content.ID)
+	if err != nil {
+		return content, err
+	}
+	content.Distributions, err = s.contentDistributions(ctx, workspaceID, content.ID)
+	if err != nil {
+		return content, err
+	}
+	return content, nil
+}
+
+func (s *Store) ListContents(ctx context.Context, workspaceID string) ([]models.Content, error) {
+	rows, err := s.Read.QueryContext(ctx, `
+		SELECT id FROM contents WHERE workspace_id = ? ORDER BY updated_at DESC, title`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	out := make([]models.Content, 0, len(ids))
+	for _, id := range ids {
+		content, err := s.GetContent(ctx, workspaceID, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, content)
+	}
+	return out, nil
+}
+
+func (s *Store) mediaItems(ctx context.Context, table, ownerCol, ownerID string) ([]models.MediaItem, error) {
+	rows, err := s.Read.QueryContext(ctx, fmt.Sprintf(`
+		SELECT i.id, m.id, m.original_name, m.mime_type, m.size_bytes
+		FROM %s i JOIN media_assets m ON m.id = i.media_id
+		WHERE i.%s = ? ORDER BY i.position`, table, ownerCol), ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]models.MediaItem, 0)
+	for rows.Next() {
+		var item models.MediaItem
+		if err := rows.Scan(&item.ID, &item.Media.ID, &item.Media.OriginalName, &item.Media.MimeType, &item.Media.SizeBytes); err != nil {
+			return nil, err
+		}
+		item.Media.URL = "/api/v1/media/" + item.Media.ID
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (s *Store) contentVariants(ctx context.Context, contentID string) ([]models.ContentVariant, error) {
+	rows, err := s.Read.QueryContext(ctx, `
+		SELECT id, platform, caption FROM content_variants WHERE content_id = ? ORDER BY platform`, contentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	variants := make([]models.ContentVariant, 0)
+	for rows.Next() {
+		var v models.ContentVariant
+		if err := rows.Scan(&v.ID, &v.Platform, &v.Caption); err != nil {
+			return nil, err
+		}
+		variants = append(variants, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range variants {
+		media, err := s.mediaItems(ctx, "variant_media_items", "variant_id", variants[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		variants[i].Media = media
+	}
+	return variants, nil
+}
+
+func (s *Store) contentDistributions(ctx context.Context, workspaceID, contentID string) ([]models.Distribution, error) {
+	query := `
+		SELECT d.id, d.content_id, d.variant_id, d.social_account_id, v.platform,
+		       sa.handle, sa.display_name, d.status, d.queue_position, COALESCE(d.planned_date, ''),
+		       d.caption_override, d.media_overridden,
+		       COALESCE((SELECT code FROM public_refs WHERE entity_type = 'distribution' AND entity_id = d.id), ''),
+		       c.title, c.caption, d.updated_at
+		FROM distributions d
+		JOIN content_variants v ON v.id = d.variant_id
+		JOIN social_accounts sa ON sa.id = d.social_account_id
+		JOIN contents c ON c.id = d.content_id
+		WHERE d.workspace_id = ?`
+	args := []any{workspaceID}
+	if contentID != "" {
+		query += " AND d.content_id = ?"
+		args = append(args, contentID)
+	}
+	query += " ORDER BY v.platform, sa.handle, d.queue_position, d.created_at"
+	rows, err := s.Read.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.Distribution, 0)
+	for rows.Next() {
+		var d models.Distribution
+		var captionOverride sql.NullString
+		var mediaOverridden int
+		if err := rows.Scan(&d.ID, &d.ContentID, &d.VariantID, &d.SocialAccountID, &d.Platform,
+			&d.AccountHandle, &d.AccountName, &d.Status, &d.QueuePosition, &d.PlannedDate,
+			&captionOverride, &mediaOverridden, &d.PublicCode, &d.ContentTitle, &d.ContentCaption, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if captionOverride.Valid {
+			value := captionOverride.String
+			d.CaptionOverride = &value
+		}
+		d.MediaOverridden = mediaOverridden == 1
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].MediaOverridden {
+			media, err := s.mediaItems(ctx, "distribution_media_items", "distribution_id", out[i].ID)
+			if err != nil {
+				return nil, err
+			}
+			out[i].Media = media
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) GetDistribution(ctx context.Context, workspaceID, distributionID string) (models.Distribution, error) {
+	list, err := s.contentDistributions(ctx, workspaceID, "")
+	if err != nil {
+		return models.Distribution{}, err
+	}
+	for _, d := range list {
+		if d.ID == distributionID {
+			return d, nil
+		}
+	}
+	return models.Distribution{}, ErrNotFound
+}
+
+func (s *Store) UpdateContentSource(ctx context.Context, workspaceID, contentID, title string, caption *string, notes *string, mediaIDs *[]string, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `
+		UPDATE contents SET title = ?, notes = COALESCE(?, notes), updated_at = ?
+		WHERE id = ? AND workspace_id = ?`,
+		title, nullableStringPtr(notes), ts, contentID, workspaceID)
+	if err != nil {
+		return err
+	}
+	if err := requireOneRow(result); err != nil {
+		return err
+	}
+	if caption != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE contents SET caption = ? WHERE id = ?`, *caption, contentID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE content_variants SET caption = ?, updated_at = ? WHERE content_id = ?`, *caption, ts, contentID); err != nil {
+			return err
+		}
+	}
+	if mediaIDs != nil {
+		if err := replaceListedMediaTx(ctx, tx, "content_media_items", "content_id", contentID, *mediaIDs); err != nil {
+			return err
+		}
+		variants, err := s.contentVariants(ctx, contentID)
+		if err != nil {
+			return err
+		}
+		for _, variant := range variants {
+			if err := replaceListedMediaTx(ctx, tx, "variant_media_items", "variant_id", variant.ID, *mediaIDs); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func nullableStringPtr(value *string) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+type CreateVariantRecord struct {
+	ID        string
+	ContentID string
+	Platform  string
+	Caption   string
+	MediaIDs  []string
+	Now       time.Time
+}
+
+func (s *Store) CreateVariant(ctx context.Context, workspaceID string, rec CreateVariantRecord) error {
+	ts := rec.Now.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var contentWorkspace string
+	if err := tx.GetContext(ctx, &contentWorkspace, `SELECT workspace_id FROM contents WHERE id = ?`, rec.ContentID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if contentWorkspace != workspaceID {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO content_variants (id, content_id, platform, caption, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, rec.ID, rec.ContentID, rec.Platform, rec.Caption, ts, ts); err != nil {
+		return err
+	}
+	if err := replaceListedMediaTx(ctx, tx, "variant_media_items", "variant_id", rec.ID, rec.MediaIDs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) UpdateVariant(ctx context.Context, workspaceID, variantID string, caption *string, mediaIDs *[]string, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.GetContext(ctx, &count, `
+		SELECT COUNT(*) FROM content_variants v JOIN contents c ON c.id = v.content_id
+		WHERE v.id = ? AND c.workspace_id = ?`, variantID, workspaceID); err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNotFound
+	}
+	if caption != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE content_variants SET caption = ?, updated_at = ? WHERE id = ?`, *caption, ts, variantID); err != nil {
+			return err
+		}
+	}
+	if mediaIDs != nil {
+		if err := replaceListedMediaTx(ctx, tx, "variant_media_items", "variant_id", variantID, *mediaIDs); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+type DistributionRecord struct {
+	ID              string
+	WorkspaceID     string
+	ContentID       string
+	VariantID       string
+	SocialAccountID string
+	Status          string
+	QueuePosition   int
+	PlannedDate     *string
+	PublicCode      string
+	CreatedAt       time.Time
+}
+
+func (s *Store) CreateDistributions(ctx context.Context, records []DistributionRecord) error {
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, rec := range records {
+		if rec.CreatedAt.IsZero() {
+			rec.CreatedAt = time.Now()
+		}
+		var planned any
+		if rec.PlannedDate != nil {
+			planned = *rec.PlannedDate
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO distributions
+			(id, workspace_id, content_id, variant_id, social_account_id, status, queue_position, planned_date, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			rec.ID, rec.WorkspaceID, rec.ContentID, rec.VariantID, rec.SocialAccountID, rec.Status,
+			rec.QueuePosition, planned, rec.CreatedAt.UTC().Format(time.RFC3339Nano), ts); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO public_refs (code, workspace_id, entity_type, entity_id, created_at)
+			VALUES (?, ?, 'distribution', ?, ?)`, rec.PublicCode, rec.WorkspaceID, rec.ID, ts); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) NextQueuePosition(ctx context.Context, accountID string) (int, error) {
+	var max sql.NullInt64
+	if err := s.Read.GetContext(ctx, &max, `
+		SELECT MAX(queue_position) FROM distributions WHERE social_account_id = ? AND status = 'queued'`, accountID); err != nil {
+		return 0, err
+	}
+	if !max.Valid {
+		return 1, nil
+	}
+	return int(max.Int64) + 1, nil
+}
+
+func (s *Store) LatestPlannedDate(ctx context.Context, accountID string) (*string, error) {
+	var value sql.NullString
+	if err := s.Read.GetContext(ctx, &value, `
+		SELECT MAX(planned_date) FROM distributions
+		WHERE social_account_id = ? AND status = 'queued' AND planned_date IS NOT NULL`, accountID); err != nil {
+		return nil, err
+	}
+	if !value.Valid {
+		return nil, nil
+	}
+	out := value.String
+	return &out, nil
+}
+
+func (s *Store) UpdateDistribution(ctx context.Context, workspaceID, distributionID string, status *string, plannedDateSet bool, plannedDate *string, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	var result sql.Result
+	var err error
+	switch {
+	case status != nil && plannedDateSet:
+		var planned any
+		if plannedDate != nil {
+			planned = *plannedDate
+		}
+		result, err = s.Write.ExecContext(ctx, `
+			UPDATE distributions SET status = ?, planned_date = ?, updated_at = ?
+			WHERE id = ? AND workspace_id = ?`, *status, planned, ts, distributionID, workspaceID)
+	case status != nil:
+		result, err = s.Write.ExecContext(ctx, `
+			UPDATE distributions SET status = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+			*status, ts, distributionID, workspaceID)
+	case plannedDateSet:
+		var planned any
+		if plannedDate != nil {
+			planned = *plannedDate
+		}
+		result, err = s.Write.ExecContext(ctx, `
+			UPDATE distributions SET planned_date = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+			planned, ts, distributionID, workspaceID)
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return requireOneRow(result)
+}
+
+func (s *Store) ReorderQueue(ctx context.Context, workspaceID, accountID string, orderedIDs []string, now time.Time) error {
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM distributions
+		WHERE workspace_id = ? AND social_account_id = ? AND status = 'queued'
+		ORDER BY queue_position, created_at`, workspaceID, accountID)
+	if err != nil {
+		return err
+	}
+	existing := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		existing[id] = true
+	}
+	_ = rows.Close()
+	if len(orderedIDs) != len(existing) {
+		return fmt.Errorf("queue reorder must include all queued distributions")
+	}
+	for _, id := range orderedIDs {
+		if !existing[id] {
+			return fmt.Errorf("distribution %s is not in this queue", id)
+		}
+	}
+	ts := now.UTC().Format(time.RFC3339Nano)
+	for idx, id := range orderedIDs {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE distributions SET queue_position = ?, updated_at = ?
+			WHERE id = ? AND workspace_id = ?`, idx+1, ts, id, workspaceID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ListQueue(ctx context.Context, workspaceID, accountID string) ([]models.Distribution, error) {
+	list, err := s.contentDistributions(ctx, workspaceID, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.Distribution, 0)
+	for _, d := range list {
+		if d.SocialAccountID == accountID && d.Status == "queued" {
+			out = append(out, d)
+		}
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].QueuePosition < out[j-1].QueuePosition; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) Dashboard(ctx context.Context, workspaceID, today string) (models.DashboardData, error) {
+	list, err := s.contentDistributions(ctx, workspaceID, "")
+	if err != nil {
+		return models.DashboardData{}, err
+	}
+	data := models.DashboardData{Ready: make([]models.Distribution, 0), Scheduled: make([]models.Distribution, 0)}
+	for _, d := range list {
+		if d.Status != "queued" {
+			continue
+		}
+		if d.PlannedDate == "" || d.PlannedDate <= today {
+			data.Ready = append(data.Ready, d)
+		} else {
+			data.Scheduled = append(data.Scheduled, d)
+		}
+	}
+	return data, nil
+}
+
+func (s *Store) Calendar(ctx context.Context, workspaceID, from, to string) ([]models.Distribution, error) {
+	list, err := s.contentDistributions(ctx, workspaceID, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.Distribution, 0)
+	for _, d := range list {
+		if d.Status == "cancelled" || d.PlannedDate == "" {
+			continue
+		}
+		if d.PlannedDate >= from && d.PlannedDate <= to {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) PublicReference(ctx context.Context, code string) (workspaceID, entityType, entityID string, err error) {
+	err = s.Read.QueryRowContext(ctx, `
+		SELECT workspace_id, entity_type, entity_id FROM public_refs WHERE code = ?`, code).
+		Scan(&workspaceID, &entityType, &entityID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", ErrNotFound
+	}
+	return workspaceID, entityType, entityID, err
+}
+
+func (s *Store) CodeExists(ctx context.Context, code string) (bool, error) {
+	var count int
+	if err := s.Read.GetContext(ctx, &count, `SELECT COUNT(*) FROM public_refs WHERE code = ?`, code); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (s *Store) UpdateWorkspaceOptions(ctx context.Context, workspaceID string, maxUploadBytes *int64, allowedMIME *string, intervalUnit *string, intervalValue *int, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	settings, err := s.WorkspaceSettings(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	maxBytes := settings.MaxUploadBytes
+	if maxUploadBytes != nil {
+		maxBytes = *maxUploadBytes
+	}
+	allowed := settings.AllowedMIMETypes
+	if allowedMIME != nil {
+		allowed = *allowedMIME
+	}
+	unit := settings.UploadIntervalUnit
+	value := settings.UploadIntervalValue
+	if intervalUnit != nil {
+		unit = *intervalUnit
+		if unit == "" {
+			value = 0
+		}
+	}
+	if intervalValue != nil {
+		value = *intervalValue
+	}
+	var unitArg, valueArg any
+	if unit != "" {
+		unitArg, valueArg = unit, value
+	}
+	result, err := s.Write.ExecContext(ctx, `
+		UPDATE workspace_settings
+		SET max_upload_bytes = ?, allowed_mime_types = ?, upload_interval_unit = ?,
+		    upload_interval_value = ?, updated_at = ?
+		WHERE workspace_id = ?`, maxBytes, allowed, unitArg, valueArg, ts, workspaceID)
+	if err != nil {
+		return err
+	}
+	return requireOneRow(result)
+}

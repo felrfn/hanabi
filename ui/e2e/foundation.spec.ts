@@ -23,7 +23,7 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Welcome to Hanabi" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ready to work" })).toBeVisible();
 
   const toggle = page.getByRole("switch", { name: "Enable dark mode" });
   await toggle.click();
@@ -32,6 +32,54 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+
+  await page.getByRole("link", { name: "Accounts" }).click();
+  await page.getByRole("link", { name: "Create account" }).first().click();
+  await page.locator("#account-name").fill("Main Profile");
+  await page.locator("#account-login-identifier").fill("main@example.com");
+  await page.locator("#account-password").fill("defaultpass");
+  await page.locator("#account-platform-x").check();
+  await page.locator("#account-platform-threads").check();
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page).toHaveURL(/\/accounts\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: "Main Profile" })).toBeVisible();
+
+  await page.getByRole("button", { name: "View" }).first().click();
+  await page.locator("#credential-unlock-password").fill("password123");
+  await page.getByRole("button", { name: "Unlock access" }).click();
+  await expect(page.getByText("defaultpass")).toBeVisible();
+  await page.getByRole("button", { name: "Lock now" }).click();
+  await expect(page.getByText("defaultpass")).not.toBeVisible();
+
+  await page.getByRole("link", { name: "Accounts" }).click();
+  await page.getByRole("tab", { name: "Groups" }).click();
+  await page.getByRole("button", { name: "Create group" }).click();
+  await page.locator("#group-name").fill("Core Group");
+  await page.getByLabel(/X \(Twitter\)/).check();
+  await page.getByRole("button", { name: "Save group" }).click();
+  await expect(page.getByText("Core Group")).toBeVisible();
+
+  await page.getByRole("link", { name: "Content" }).click();
+  await page.getByRole("link", { name: "Create content" }).first().click();
+  await page.locator("#content-title").fill("Launch Content");
+  await page.locator("#content-caption").fill("Launch caption");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "pixel.png",
+    mimeType: "image/png",
+    buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]),
+  });
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(page.locator('img[alt="pixel.png"]')).toBeVisible();
+  await page.getByRole("button", { name: "Save content" }).click();
+  await expect(page).toHaveURL(/\/content\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: "Launch Content" })).toBeVisible();
+
+  await page.getByRole("tab", { name: "Targets" }).click();
+  await page.getByRole("button", { name: "Add target accounts" }).click();
+  await page.getByLabel(/Core Group/).check();
+  await page.getByRole("button", { name: /Add selected/ }).click();
+  await expect(page.getByText("Launch Content")).toBeVisible();
+  await expect(page.getByText("queued")).toBeVisible();
 
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);

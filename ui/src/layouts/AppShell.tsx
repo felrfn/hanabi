@@ -54,7 +54,11 @@ export function AppShell() {
       navigate("/login", { replace: true });
     },
   });
-  const titleKey = titleByPath[location.pathname] ?? "nav.dashboard";
+  const titleKey = location.pathname.startsWith("/accounts")
+    ? "nav.accounts"
+    : location.pathname.startsWith("/content")
+      ? "nav.content"
+      : (titleByPath[location.pathname] ?? "nav.dashboard");
 
   return (
     <div className="hb-shell">

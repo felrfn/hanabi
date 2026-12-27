@@ -4,28 +4,41 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/felrfn/hanabi/internal/config"
+	"github.com/felrfn/hanabi/pkg/accounts"
 	"github.com/felrfn/hanabi/pkg/auth"
+	"github.com/felrfn/hanabi/pkg/content"
+	"github.com/felrfn/hanabi/pkg/credentials"
+	"github.com/felrfn/hanabi/pkg/media"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
 
 type Server struct {
-	cfg      config.Config
-	store    *sqlite.Store
-	setup    *setup.Service
-	auth     *auth.Service
-	sessions *auth.SessionManager
-	web      http.Handler
-	version  string
+	cfg            config.Config
+	store          *sqlite.Store
+	setup          *setup.Service
+	auth           *auth.Service
+	accounts       *accounts.Service
+	content        *content.Service
+	media          *media.Service
+	vault          *credentials.Vault
+	sessions       *auth.SessionManager
+	web            http.Handler
+	version        string
+	unlockMu       sync.Mutex
+	unlockFailures map[string][]time.Time
+	publicMu       sync.Mutex
+	publicHits     map[string][]time.Time
 }
 
-func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, sessions *auth.SessionManager, web http.Handler, version string) *Server {
-	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, sessions: sessions, web: web, version: version}
+func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
+	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time)}
 }
 
 func (s *Server) Router() http.Handler {
@@ -35,6 +48,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(s.accessLog)
 
 	r.Get("/healthz", s.handleHealth)
+	r.Get("/api/public/v1/refs/{code}", s.handlePublicReference)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(s.apiHeaders)
 		r.Get("/health", s.handleHealth)
@@ -51,6 +65,43 @@ func (s *Server) Router() http.Handler {
 		r.Post("/settings/password", s.handleChangePassword)
 
 		r.Get("/database/backup", s.handleBackupDownload)
+
+		r.Post("/media", s.handleUploadMedia)
+		r.Get("/media/{mediaID}", s.handleServeMedia)
+
+		r.Get("/contents", s.handleListContents)
+		r.Post("/contents", s.handleCreateContent)
+		r.Get("/contents/{contentID}", s.handleGetContent)
+		r.Patch("/contents/{contentID}", s.handleUpdateContent)
+		r.Post("/contents/{contentID}/variants", s.handleCreateVariant)
+		r.Patch("/variants/{variantID}", s.handleUpdateVariant)
+		r.Post("/contents/{contentID}/targets", s.handleAddTargets)
+		r.Patch("/distributions/{distributionID}", s.handleUpdateDistribution)
+		r.Get("/social-accounts/{accountID}/queue", s.handleGetQueue)
+		r.Put("/social-accounts/{accountID}/queue", s.handleReorderQueue)
+		r.Get("/dashboard", s.handleDashboard)
+		r.Get("/calendar", s.handleCalendar)
+
+		r.Get("/platforms", s.handlePlatforms)
+		r.Get("/categories", s.handleListCategories)
+		r.Post("/categories", s.handleCreateCategory)
+		r.Patch("/categories/{categoryID}", s.handleUpdateCategory)
+		r.Get("/accounts", s.handleListProfiles)
+		r.Post("/accounts", s.handleCreateProfile)
+		r.Get("/accounts/{profileID}", s.handleGetProfile)
+		r.Patch("/accounts/{profileID}", s.handleUpdateProfile)
+		r.Post("/accounts/{profileID}/credentials/reveal", s.handleRevealProfileCredentials)
+		r.Patch("/social-accounts/{accountID}", s.handleUpdateSocialAccount)
+		r.Put("/social-accounts/{accountID}/credentials", s.handleSetCredentialOverride)
+		r.Delete("/social-accounts/{accountID}/credentials", s.handleClearCredentialOverride)
+		r.Post("/social-accounts/{accountID}/credentials/reveal", s.handleRevealSocialAccountCredentials)
+		r.Get("/groups", s.handleListGroups)
+		r.Post("/groups", s.handleCreateGroup)
+		r.Patch("/groups/{groupID}", s.handleUpdateGroup)
+		r.Delete("/groups/{groupID}", s.handleDeleteGroup)
+		r.Get("/credentials/status", s.handleCredentialStatus)
+		r.Post("/credentials/unlock", s.handleCredentialUnlock)
+		r.Post("/credentials/lock", s.handleCredentialLock)
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {

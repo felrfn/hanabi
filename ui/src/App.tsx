@@ -4,6 +4,13 @@ import { getSession } from "src/core/api";
 import { LocaleProvider } from "src/core/i18n";
 import { ThemeProvider } from "src/core/theme";
 import { AppShell } from "src/layouts/AppShell";
+import { AccountDetailPage } from "src/pages/AccountDetailPage";
+import { AccountFormPage } from "src/pages/AccountFormPage";
+import { AccountsPage } from "src/pages/AccountsPage";
+import { CalendarPage } from "src/pages/CalendarPage";
+import { ContentDetailPage } from "src/pages/ContentDetailPage";
+import { ContentFormPage } from "src/pages/ContentFormPage";
+import { ContentListPage } from "src/pages/ContentListPage";
 import { DashboardPage } from "src/pages/DashboardPage";
 import { LoginPage } from "src/pages/LoginPage";
 import { PlaceholderPage } from "src/pages/PlaceholderPage";
@@ -38,9 +45,15 @@ export function App() {
               <Route element={<ProtectedRoute />}>
                 <Route element={<AppShell />}>
                   <Route index element={<DashboardPage />} />
-                  <Route path="content" element={<PlaceholderPage />} />
-                  <Route path="calendar" element={<PlaceholderPage />} />
-                  <Route path="accounts" element={<PlaceholderPage />} />
+                  <Route path="content" element={<ContentListPage />} />
+                  <Route path="content/new" element={<ContentFormPage />} />
+                  <Route path="content/:contentId" element={<ContentDetailPage />} />
+                  <Route path="content/:contentId/edit" element={<ContentFormPage />} />
+                  <Route path="calendar" element={<CalendarPage />} />
+                  <Route path="accounts" element={<AccountsPage />} />
+                  <Route path="accounts/new" element={<AccountFormPage />} />
+                  <Route path="accounts/:profileId" element={<AccountDetailPage />} />
+                  <Route path="accounts/:profileId/edit" element={<AccountFormPage />} />
                   <Route path="links" element={<PlaceholderPage />} />
                   <Route path="moderation" element={<PlaceholderPage />} />
                   <Route path="history" element={<PlaceholderPage />} />

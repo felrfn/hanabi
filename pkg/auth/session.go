@@ -6,16 +6,19 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gorilla/sessions"
 )
 
 const (
-	sessionName = "hanabi_session"
-	adminKey    = "admin_id"
-	userKey     = "username"
-	csrfKey     = "csrf"
-	maxAge      = 7 * 24 * 60 * 60
+	sessionName    = "hanabi_session"
+	adminKey       = "admin_id"
+	userKey        = "username"
+	csrfKey        = "csrf"
+	credKey        = "credential_unlocked_until"
+	maxAge         = 7 * 24 * 60 * 60
+	credentialIdle = 30 * time.Minute
 )
 
 type SessionManager struct {
@@ -99,6 +102,71 @@ func (m *SessionManager) Login(w http.ResponseWriter, r *http.Request, adminID, 
 		return "", err
 	}
 	return token, nil
+}
+
+func (m *SessionManager) CredentialStatus(r *http.Request) (bool, int64) {
+	sess, err := m.store.Get(r, sessionName)
+	if err != nil {
+		return false, 0
+	}
+	until := sessionInt64(sess.Values[credKey])
+	if until <= time.Now().Unix() {
+		return false, 0
+	}
+	return true, until
+}
+
+func (m *SessionManager) UnlockCredentials(w http.ResponseWriter, r *http.Request) (int64, error) {
+	sess, err := m.store.Get(r, sessionName)
+	if err != nil {
+		return 0, err
+	}
+	if adminID, _ := sess.Values[adminKey].(string); adminID == "" {
+		return 0, errors.New("not authenticated")
+	}
+	until := time.Now().Add(credentialIdle).Unix()
+	sess.Values[credKey] = until
+	if err := sess.Save(r, w); err != nil {
+		return 0, err
+	}
+	return until, nil
+}
+
+func (m *SessionManager) RefreshCredentialAccess(w http.ResponseWriter, r *http.Request) (int64, bool, error) {
+	sess, err := m.store.Get(r, sessionName)
+	if err != nil {
+		return 0, false, nil
+	}
+	until := sessionInt64(sess.Values[credKey])
+	if until <= time.Now().Unix() {
+		return 0, false, nil
+	}
+	next := time.Now().Add(credentialIdle).Unix()
+	sess.Values[credKey] = next
+	if err := sess.Save(r, w); err != nil {
+		return 0, false, err
+	}
+	return next, true, nil
+}
+
+func (m *SessionManager) LockCredentials(w http.ResponseWriter, r *http.Request) error {
+	sess, err := m.store.Get(r, sessionName)
+	if err != nil {
+		return nil
+	}
+	delete(sess.Values, credKey)
+	return sess.Save(r, w)
+}
+
+func sessionInt64(value any) int64 {
+	switch typed := value.(type) {
+	case int64:
+		return typed
+	case int:
+		return int64(typed)
+	default:
+		return 0
+	}
 }
 
 func (m *SessionManager) UpdateUsername(w http.ResponseWriter, r *http.Request, username string) error {

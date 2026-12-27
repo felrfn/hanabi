@@ -1,0 +1,337 @@
+package api
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/felrfn/hanabi/pkg/content"
+	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/sqlite"
+)
+
+func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load upload settings")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, settings.MaxUploadBytes+1<<20)
+	if err := r.ParseMultipartForm(settings.MaxUploadBytes + 1<<20); err != nil {
+		writeError(w, http.StatusBadRequest, "file_too_large", "upload is too large or invalid")
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "file field is required")
+		return
+	}
+	defer file.Close()
+	asset, err := s.media.Upload(r.Context(), admin.WorkspaceID, admin.Username, settings.MediaRoot, header.Filename, file, settings.MaxUploadBytes, settings.AllowedMIMETypes)
+	if err != nil {
+		var mediaErr *media.Error
+		if errors.As(err, &mediaErr) {
+			writeError(w, http.StatusBadRequest, mediaErr.Code, mediaErr.Message)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", "upload failed")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"media": asset})
+}
+
+func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load media settings")
+		return
+	}
+	path, mimeType, err := s.media.Open(r.Context(), admin.WorkspaceID, chi.URLParam(r, "mediaID"), settings.MediaRoot)
+	if err != nil {
+		var mediaErr *media.Error
+		if errors.As(err, &mediaErr) {
+			writeError(w, http.StatusNotFound, "not_found", "media not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to open media")
+		return
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeFile(w, r, path)
+}
+
+func (s *Server) handleListContents(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.content.ListContents(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load content")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"contents": items})
+}
+
+func (s *Server) handleCreateContent(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.CreateContentInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	item, err := s.content.CreateContent(r.Context(), admin.WorkspaceID, admin.Username, req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"content": item})
+}
+
+func (s *Server) handleGetContent(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	item, err := s.content.GetContent(r.Context(), admin.WorkspaceID, chi.URLParam(r, "contentID"))
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"content": item})
+}
+
+func (s *Server) handleUpdateContent(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.UpdateContentInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	item, err := s.content.UpdateContent(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "contentID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"content": item})
+}
+
+func (s *Server) handleCreateVariant(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.CreateVariantInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	item, err := s.content.CreateVariant(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "contentID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"content": item})
+}
+
+func (s *Server) handleUpdateVariant(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.UpdateVariantInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	item, err := s.content.UpdateVariant(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "variantID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"content": item})
+}
+
+func (s *Server) handleAddTargets(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.TargetInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	result, err := s.content.AddTargets(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "contentID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleUpdateDistribution(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.UpdateDistributionInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	dist, err := s.content.UpdateDistribution(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "distributionID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"distribution": dist})
+}
+
+func (s *Server) handleGetQueue(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	queue, err := s.content.Queue(r.Context(), admin.WorkspaceID, chi.URLParam(r, "accountID"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load queue")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"queue": queue})
+}
+
+func (s *Server) handleReorderQueue(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req struct {
+		DistributionIDs []string `json:"distribution_ids"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	queue, err := s.content.ReorderQueue(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "accountID"), req.DistributionIDs)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"queue": queue})
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	data, err := s.content.Dashboard(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load dashboard")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ready": data.Ready, "scheduled": data.Scheduled})
+}
+
+func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	month := r.URL.Query().Get("month")
+	if month == "" {
+		month = time.Now().In(time.FixedZone("Asia/Jakarta", 7*60*60)).Format("2006-01")
+	}
+	items, err := s.content.Calendar(r.Context(), admin.WorkspaceID, month)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"month": month, "items": items})
+}
+
+func (s *Server) handlePublicReference(w http.ResponseWriter, r *http.Request) {
+	if !s.allowPublicLookup(r) {
+		writeError(w, http.StatusTooManyRequests, "too_many_requests", "too many public lookups; try again later")
+		return
+	}
+	ref, err := s.content.PublicReference(r.Context(), chi.URLParam(r, "code"))
+	if err != nil {
+		var contentErr *content.Error
+		if errors.As(err, &contentErr) && contentErr.Code == "not_found" {
+			writeError(w, http.StatusNotFound, "not_found", "reference not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to resolve reference")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	writeJSON(w, http.StatusOK, ref)
+}
+
+func (s *Server) allowPublicLookup(r *http.Request) bool {
+	host := r.RemoteAddr
+	if parsed, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		host = parsed
+	}
+	now := time.Now()
+	cutoff := now.Add(-time.Minute)
+	s.publicMu.Lock()
+	defer s.publicMu.Unlock()
+	entries := s.publicHits[host][:0]
+	for _, entry := range s.publicHits[host] {
+		if entry.After(cutoff) {
+			entries = append(entries, entry)
+		}
+	}
+	if len(entries) >= 60 {
+		s.publicHits[host] = entries
+		return false
+	}
+	s.publicHits[host] = append(entries, now)
+	return true
+}
+
+func writeContentError(w http.ResponseWriter, err error) {
+	var appErr *content.Error
+	switch {
+	case errors.As(err, &appErr):
+		status := http.StatusBadRequest
+		if appErr.Code == "not_found" {
+			status = http.StatusNotFound
+		}
+		if appErr.Field != "" {
+			writeFieldError(w, status, appErr.Code, appErr.Message, map[string]string{appErr.Field: appErr.Message})
+		} else {
+			writeError(w, status, appErr.Code, appErr.Message)
+		}
+	case errors.Is(err, sqlite.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "resource not found")
+	default:
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			writeError(w, http.StatusConflict, "conflict", "resource already exists")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", "request failed")
+	}
+}
