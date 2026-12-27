@@ -42,7 +42,7 @@ func TestCheckCacheAndDismiss(t *testing.T) {
 	svc.SetInterval(time.Hour)
 
 	status, err := svc.Status(ctx, "ws", "v1.0.0")
-	if err != nil || status.UpdateAvailable {
+	if err != nil || status.UpdateAvailable || status.Dismissed {
 		t.Fatalf("initial status: %+v %v", status, err)
 	}
 	status, err = svc.Check(ctx, "ws", "v1.0.0", true)

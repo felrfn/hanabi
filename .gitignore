@@ -2,12 +2,12 @@
 .tools/
 
 # Runtime data, backups, and local configuration
-hanabi-data/
-hanabi-dev-data/
-data/
-media/
-backups/
-logs/
+/hanabi-data/
+/hanabi-dev-data/
+/data/
+/media/
+/backups/
+/logs/
 *.db
 *.db-wal
 *.db-shm

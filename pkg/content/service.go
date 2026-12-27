@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/google/uuid"
 
@@ -34,8 +35,6 @@ var platformSet = func() map[string]struct{} {
 	}
 	return out
 }()
-
-var jakarta = time.FixedZone("Asia/Jakarta", 7*60*60)
 
 type Service struct {
 	store *sqlite.Store
@@ -73,6 +72,7 @@ type UpdateVariantInput struct {
 type TargetInput struct {
 	GroupIDs   []string `json:"group_ids"`
 	AccountIDs []string `json:"account_ids"`
+	Timezone   string   `json:"timezone"`
 }
 
 type TargetResult struct {
@@ -317,7 +317,11 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 		variantByPlatform[variant.Platform] = variant.ID
 	}
 	now := time.Now()
-	today := now.In(jakarta).Format("2006-01-02")
+	location, err := loadTimezone(input.Timezone)
+	if err != nil {
+		return TargetResult{}, err
+	}
+	today := now.In(location).Format("2006-01-02")
 	records := make([]sqlite.DistributionRecord, 0)
 	added, skipped := 0, 0
 	for _, accountID := range selected {
@@ -396,7 +400,7 @@ func effectiveInterval(account models.SocialAccount, settings models.WorkspaceSe
 }
 
 func addInterval(base, unit string, value int) (string, error) {
-	t, err := time.ParseInLocation("2006-01-02", base, jakarta)
+	t, err := time.Parse("2006-01-02", base)
 	if err != nil {
 		return "", err
 	}
@@ -409,6 +413,29 @@ func addInterval(base, unit string, value int) (string, error) {
 		return "", fmt.Errorf("unsupported interval unit %q", unit)
 	}
 	return t.Format("2006-01-02"), nil
+}
+
+func loadTimezone(raw string) (*time.Location, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return time.UTC, nil
+	}
+	if value == "Local" {
+		return nil, invalid("invalid_timezone", "timezone", "timezone must be a valid IANA time zone")
+	}
+	location, err := time.LoadLocation(value)
+	if err != nil {
+		return nil, invalid("invalid_timezone", "timezone", "timezone must be a valid IANA time zone")
+	}
+	return location, nil
+}
+
+func MonthForTimezone(raw string) (string, error) {
+	location, err := loadTimezone(raw)
+	if err != nil {
+		return "", err
+	}
+	return time.Now().In(location).Format("2006-01"), nil
 }
 
 func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, distributionID string, input UpdateDistributionInput) (models.Distribution, error) {
@@ -468,15 +495,23 @@ func (s *Service) Queue(ctx context.Context, workspaceID, accountID string) ([]m
 	return s.store.ListQueue(ctx, workspaceID, accountID)
 }
 
-func (s *Service) Dashboard(ctx context.Context, workspaceID string) (models.DashboardData, error) {
-	return s.store.Dashboard(ctx, workspaceID, time.Now().In(jakarta).Format("2006-01-02"))
+func (s *Service) Dashboard(ctx context.Context, workspaceID, timezone string) (models.DashboardData, error) {
+	location, err := loadTimezone(timezone)
+	if err != nil {
+		return models.DashboardData{}, err
+	}
+	return s.store.Dashboard(ctx, workspaceID, time.Now().In(location).Format("2006-01-02"))
 }
 
-func (s *Service) Calendar(ctx context.Context, workspaceID, month string) ([]models.Distribution, error) {
-	if month == "" {
-		month = time.Now().In(jakarta).Format("2006-01")
+func (s *Service) Calendar(ctx context.Context, workspaceID, month, timezone string) ([]models.Distribution, error) {
+	location, err := loadTimezone(timezone)
+	if err != nil {
+		return nil, err
 	}
-	start, err := time.ParseInLocation("2006-01", month, jakarta)
+	if month == "" {
+		month = time.Now().In(location).Format("2006-01")
+	}
+	start, err := time.Parse("2006-01", month)
 	if err != nil {
 		return nil, invalid("invalid_month", "month", "month must use YYYY-MM")
 	}
@@ -563,6 +598,22 @@ func dedupeLinks(usages []models.LinkUsage) []PublicLink {
 func (s *Service) UpdateWorkspaceOptions(ctx context.Context, workspaceID, actor string, maxUploadBytes *int64, allowedMIME *string, intervalUnit *string, intervalValue *int) error {
 	if maxUploadBytes != nil && *maxUploadBytes < 1024 {
 		return invalid("invalid_upload_limit", "max_upload_bytes", "upload limit must be at least 1024 bytes")
+	}
+	if allowedMIME != nil {
+		normalized := strings.TrimSpace(*allowedMIME)
+		parts := strings.Split(normalized, ",")
+		clean := make([]string, 0, len(parts))
+		for _, part := range parts {
+			part = strings.ToLower(strings.TrimSpace(part))
+			if part == "" {
+				continue
+			}
+			clean = append(clean, part)
+		}
+		if len(clean) == 0 {
+			return invalid("invalid_mime_types", "allowed_mime_types", "at least one allowed MIME type is required")
+		}
+		*allowedMIME = strings.Join(clean, ",")
 	}
 	if intervalUnit != nil {
 		unit := strings.TrimSpace(*intervalUnit)

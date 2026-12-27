@@ -5,14 +5,19 @@ import { useIntl } from "react-intl";
 import { Link, useParams } from "react-router-dom";
 import { MediaUploader } from "src/components/MediaUploader/MediaUploader";
 import { CopyButton } from "src/components/Shared/CopyButton";
+import { MediaPreview } from "src/components/Shared/MediaPreview";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { type ContentItem, type MediaAsset, mediaAssets } from "src/core/content";
-import { useErrorMessage } from "src/core/i18n";
+import { useErrorMessage, useLocale } from "src/core/i18n";
 import type { Comment, DistributionDetail, Link as LinkModel } from "src/core/publishing";
+import { formatDateTime, localDateTimeToUtc } from "src/core/time";
+import { useTimeZone } from "src/core/timezone";
 
 export function DistributionDetailPage() {
   const intl = useIntl();
   const errorMessage = useErrorMessage();
+  const { locale } = useLocale();
+  const { timeZone } = useTimeZone();
   const queryClient = useQueryClient();
   const { distributionId } = useParams();
   const [error, setError] = useState("");
@@ -149,11 +154,11 @@ export function DistributionDetailPage() {
         <h3>{intl.formatMessage({ id: "distribution.media" })}</h3>
         <div className="hb-media-gallery">
           {effectiveMedia.map((item) => (
-            <img
+            <MediaPreview
               key={item.id}
               src={item.media.url}
-              alt={item.media.original_name}
-              className="hb-thumb"
+              mimeType={item.media.mime_type}
+              name={item.media.original_name}
             />
           ))}
         </div>
@@ -164,7 +169,7 @@ export function DistributionDetailPage() {
           <h3>{intl.formatMessage({ id: "distribution.publishedRecord" })}</h3>
           <dl className="hb-location-list">
             <dt>{intl.formatMessage({ id: "distribution.publishedAt" })}</dt>
-            <dd>{publication_record.published_at}</dd>
+            <dd>{formatDateTime(publication_record.published_at, locale, timeZone)}</dd>
             <dt>{intl.formatMessage({ id: "distribution.publicationUrl" })}</dt>
             <dd>{publication_record.url || "—"}</dd>
             <dt>{intl.formatMessage({ id: "distribution.publicationNote" })}</dt>
@@ -226,11 +231,11 @@ export function DistributionDetailPage() {
               {comment.media.length > 0 && (
                 <div className="hb-media-gallery">
                   {comment.media.map((item) => (
-                    <img
+                    <MediaPreview
                       key={item.id}
                       src={item.media.url}
-                      alt={item.media.original_name}
-                      className="hb-thumb"
+                      mimeType={item.media.mime_type}
+                      name={item.media.original_name}
                     />
                   ))}
                 </div>
@@ -438,6 +443,7 @@ function PublishModal({
   errorMessage: (code?: string, fallback?: string) => string;
 }) {
   const intl = useIntl();
+  const { timeZone } = useTimeZone();
   const [publishedAt, setPublishedAt] = useState("");
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
@@ -445,16 +451,18 @@ function PublishModal({
   const save = useMutation({
     mutationFn: () =>
       apiJSON(`/api/v1/distributions/${distributionID}/publish`, "POST", {
-        published_at: publishedAt ? new Date(publishedAt).toISOString() : "",
+        published_at: publishedAt ? localDateTimeToUtc(publishedAt, timeZone) : "",
         url,
         note,
       }),
     onSuccess: onSaved,
     onError: (err) =>
       setError(
-        err instanceof ApiError
-          ? errorMessage(err.code, err.message)
-          : intl.formatMessage({ id: "error.generic" }),
+        err instanceof RangeError
+          ? intl.formatMessage({ id: "error.invalid_published_at" })
+          : err instanceof ApiError
+            ? errorMessage(err.code, err.message)
+            : intl.formatMessage({ id: "error.generic" }),
       ),
   });
   return (
@@ -463,6 +471,14 @@ function PublishModal({
         onSubmit={(event) => {
           event.preventDefault();
           setError("");
+          if (publishedAt) {
+            try {
+              localDateTimeToUtc(publishedAt, timeZone);
+            } catch {
+              setError(intl.formatMessage({ id: "error.invalid_published_at" }));
+              return;
+            }
+          }
           save.mutate();
         }}
       >

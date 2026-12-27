@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
@@ -7,6 +7,8 @@ import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { useErrorMessage, useLocale } from "src/core/i18n";
 import { anyCloudSyncPath } from "src/core/paths";
 import { type ThemePreference, useTheme } from "src/core/theme";
+import { formatDateTime, isValidTimeZone, supportedTimeZones } from "src/core/time";
+import { useTimeZone } from "src/core/timezone";
 import type { UpdateStatus } from "src/core/update";
 
 type SettingsResponse = {
@@ -37,6 +39,13 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const { locale, setLocale, locales } = useLocale();
   const { preference, setPreference } = useTheme();
+  const {
+    preference: timeZonePreference,
+    timeZone,
+    browserZone,
+    setPreference: setTimeZonePreference,
+  } = useTimeZone();
+  const timeZones = useMemo(() => supportedTimeZones(), []);
   const settings = useQuery({
     queryKey: ["settings"],
     queryFn: () => apiFetch<SettingsResponse>("/api/v1/settings"),
@@ -56,6 +65,14 @@ export function SettingsPage() {
   const [queueSaved, setQueueSaved] = useState(false);
   const [autoCheck, setAutoCheck] = useState(true);
   const [updateError, setUpdateError] = useState("");
+  const [customTimeZone, setCustomTimeZone] = useState(
+    timeZonePreference === "browser" ? "" : timeZonePreference,
+  );
+  const [timeZoneError, setTimeZoneError] = useState("");
+
+  useEffect(() => {
+    if (timeZonePreference !== "browser") setCustomTimeZone(timeZonePreference);
+  }, [timeZonePreference]);
 
   useEffect(() => {
     if (!settings.data) return;
@@ -97,15 +114,28 @@ export function SettingsPage() {
         update_check_enabled: enabled,
       }),
     onSuccess: async () => {
+      setUpdateError("");
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
       await queryClient.invalidateQueries({ queryKey: ["update"] });
+    },
+    onError: (err, enabled) => {
+      setAutoCheck(!enabled);
+      setUpdateError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      );
     },
   });
   const checkUpdate = useMutation({
     mutationFn: () => apiJSON<{ update: UpdateStatus }>("/api/v1/update/check", "POST", {}),
     onSuccess: (data) => queryClient.setQueryData(["update"], data),
     onError: (err) =>
-      setUpdateError(err instanceof ApiError ? errorMessage(err.code, err.message) : "error"),
+      setUpdateError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
   });
 
   const changePassword = useMutation({
@@ -335,8 +365,9 @@ export function SettingsPage() {
               </dd>
               <dt>{intl.formatMessage({ id: "update.lastChecked" })}</dt>
               <dd>
-                {updateStatus.data.update.last_checked_at ||
-                  intl.formatMessage({ id: "update.never" })}
+                {updateStatus.data.update.last_checked_at
+                  ? formatDateTime(updateStatus.data.update.last_checked_at, locale, timeZone)
+                  : intl.formatMessage({ id: "update.never" })}
               </dd>
             </dl>
             <p>
@@ -390,6 +421,74 @@ export function SettingsPage() {
           </Form.Select>
           <Form.Text>{intl.formatMessage({ id: "settings.language.help" })}</Form.Text>
         </Form.Group>
+      </section>
+
+      <section className="hb-card">
+        <h2>{intl.formatMessage({ id: "settings.timezone.section" })}</h2>
+        {timeZones.length > 0 ? (
+          <Form.Group controlId="settings-timezone">
+            <Form.Label>{intl.formatMessage({ id: "settings.timezone.label" })}</Form.Label>
+            <Form.Select
+              value={timeZonePreference}
+              onChange={(event) => setTimeZonePreference(event.target.value)}
+            >
+              <option value="browser">
+                {intl.formatMessage({ id: "settings.timezone.browser" }, { zone: browserZone })}
+              </option>
+              {!timeZones.includes(timeZonePreference) && timeZonePreference !== "browser" && (
+                <option value={timeZonePreference}>{timeZonePreference}</option>
+              )}
+              {timeZones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </Form.Select>
+            <Form.Text>
+              {intl.formatMessage({ id: "settings.timezone.help" }, { zone: timeZone })}
+            </Form.Text>
+          </Form.Group>
+        ) : (
+          <Form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = customTimeZone.trim();
+              if (!isValidTimeZone(value)) {
+                setTimeZoneError(intl.formatMessage({ id: "settings.timezone.invalid" }));
+                return;
+              }
+              setTimeZoneError("");
+              setTimeZonePreference(value);
+            }}
+          >
+            <Form.Group className="mb-3" controlId="settings-timezone">
+              <Form.Label>{intl.formatMessage({ id: "settings.timezone.label" })}</Form.Label>
+              <Form.Control
+                value={customTimeZone}
+                onChange={(event) => setCustomTimeZone(event.target.value)}
+                placeholder="Asia/Jakarta"
+              />
+              <Form.Text>
+                {intl.formatMessage({ id: "settings.timezone.help" }, { zone: timeZone })}
+              </Form.Text>
+            </Form.Group>
+            {timeZoneError && <Alert variant="danger">{timeZoneError}</Alert>}
+            <div className="hb-toolbar">
+              <Button type="submit">{intl.formatMessage({ id: "common.save" })}</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setCustomTimeZone("");
+                  setTimeZoneError("");
+                  setTimeZonePreference("browser");
+                }}
+              >
+                {intl.formatMessage({ id: "settings.timezone.browser" }, { zone: browserZone })}
+              </Button>
+            </div>
+          </Form>
+        )}
       </section>
 
       <section className="hb-card">

@@ -83,7 +83,7 @@
     "settings.credentials.unavailable": "File master key tidak tersedia. Akses kredensial akan terkunci.",
     "settings.language.section": "Bahasa",
     "settings.language.label": "Bahasa antarmuka",
-    "settings.language.help": "Mengubah tampilan dan format tanggal. Zona waktu tampilan tetap Asia/Jakarta.",
+    "settings.language.help": "Mengubah tampilan dan format tanggal. Zona waktu mengikuti pengaturan Zona waktu.",
     "settings.appearance.section": "Tampilan",
     "settings.appearance.label": "Tema",
     "settings.appearance.help": "Tema hanya disimpan di browser ini.",
@@ -332,6 +332,15 @@
     "update.releaseNotes": "Changelog",
     "update.openRelease": "Buka rilis",
     "update.ignoreVersion": "Abaikan versi ini",
-    "update.dismissed": "Versi ini diabaikan."
+    "update.dismissed": "Versi ini diabaikan.",
+    "settings.timezone.section": "Zona waktu",
+    "settings.timezone.label": "Zona waktu tampilan",
+    "settings.timezone.browser": "Zona waktu browser ({zone})",
+    "settings.timezone.help": "Zona waktu aktif: {zone}. Dipakai untuk tanggal, waktu, dan perhitungan tanggal.",
+    "settings.timezone.invalid": "Masukkan zona waktu IANA yang valid, misalnya Asia/Jakarta.",
+    "error.invalid_mime": "Tipe file tidak diizinkan.",
+    "error.file_too_large": "File terlalu besar.",
+    "error.empty_file": "File kosong.",
+    "error.invalid_published_at": "Waktu publikasi tidak valid untuk zona waktu yang dipilih."
   }
 }

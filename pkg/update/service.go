@@ -99,7 +99,8 @@ func buildStatus(state sqlite.UpdateState, autoCheck bool, currentVersion string
 	}
 	newer := newerVersion(latest, currentVersion)
 	hasNotes := strings.TrimSpace(state.Changelog) != ""
-	dismissed := (state.DismissedVersion != "" && state.DismissedVersion == latest) || state.DismissedVersion == state.LatestTag
+	dismissed := state.DismissedVersion != "" &&
+		(state.DismissedVersion == latest || state.DismissedVersion == state.LatestTag)
 	return Status{
 		CurrentVersion: currentVersion, LatestVersion: state.LatestVersion, LatestTag: state.LatestTag,
 		Changelog: state.Changelog, ReleaseURL: state.ReleaseURL, LastCheckedAt: state.LastCheckedAt,

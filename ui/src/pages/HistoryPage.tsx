@@ -4,10 +4,15 @@ import { Alert } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
 import { apiFetch } from "src/core/api";
+import { useLocale } from "src/core/i18n";
 import type { ActivityLogItem, PublicationHistoryItem } from "src/core/publishing";
+import { formatDateTime } from "src/core/time";
+import { useTimeZone } from "src/core/timezone";
 
 export function HistoryPage() {
   const intl = useIntl();
+  const { locale } = useLocale();
+  const { timeZone } = useTimeZone();
   const [tab, setTab] = useState<"publications" | "activity">("publications");
   const publications = useQuery({
     queryKey: ["history", "publications"],
@@ -65,7 +70,9 @@ export function HistoryPage() {
                       </a>
                     )}
                   </div>
-                  <span className="hb-muted">{item.published_at}</span>
+                  <span className="hb-muted">
+                    {formatDateTime(item.published_at, locale, timeZone)}
+                  </span>
                 </div>
               ))}
             </div>
@@ -90,7 +97,9 @@ export function HistoryPage() {
                       {item.actor} · {item.entity_type}
                     </div>
                   </div>
-                  <span className="hb-muted">{item.created_at}</span>
+                  <span className="hb-muted">
+                    {formatDateTime(item.created_at, locale, timeZone)}
+                  </span>
                 </div>
               ))}
             </div>

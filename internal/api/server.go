@@ -22,27 +22,31 @@ import (
 )
 
 type Server struct {
-	cfg            config.Config
-	store          *sqlite.Store
-	setup          *setup.Service
-	auth           *auth.Service
-	accounts       *accounts.Service
-	content        *content.Service
-	media          *media.Service
-	publishing     *publishing.Service
-	update         *update.Service
-	vault          *credentials.Vault
-	sessions       *auth.SessionManager
-	web            http.Handler
-	version        string
-	unlockMu       sync.Mutex
-	unlockFailures map[string][]time.Time
-	publicMu       sync.Mutex
-	publicHits     map[string][]time.Time
+	cfg             config.Config
+	store           *sqlite.Store
+	setup           *setup.Service
+	auth            *auth.Service
+	accounts        *accounts.Service
+	content         *content.Service
+	media           *media.Service
+	publishing      *publishing.Service
+	update          *update.Service
+	vault           *credentials.Vault
+	sessions        *auth.SessionManager
+	web             http.Handler
+	version         string
+	unlockMu        sync.Mutex
+	unlockFailures  map[string][]time.Time
+	publicMu        sync.Mutex
+	publicHits      map[string][]time.Time
+	publicLastSweep time.Time
+	updateMu        sync.Mutex
+	updateChecks    map[string][]time.Time
+	updateLastSweep time.Time
 }
 
 func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, publishingSvc *publishing.Service, updateSvc *update.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
-	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, publishing: publishingSvc, update: updateSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time)}
+	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, publishing: publishingSvc, update: updateSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time), updateChecks: make(map[string][]time.Time)}
 }
 
 func (s *Server) Router() http.Handler {

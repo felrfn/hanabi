@@ -39,7 +39,7 @@ Queues are intentionally neutral. A planned date that has passed does not mark w
 ## Interface
 
 - The interface follows the system light or dark theme by default. A manual toggle and a system option are available.
-- Dates and numbers follow the active language.
+- Dates and numbers follow the active language. Timestamps are stored in UTC and displayed in the browser time zone or a custom time zone selected in Settings.
 - Desktop is the primary layout, with mobile navigation and task views kept usable.
 
 ## MVP boundaries

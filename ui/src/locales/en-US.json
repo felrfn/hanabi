@@ -83,7 +83,7 @@
     "settings.credentials.unavailable": "Master key file is unavailable. Credential access will be locked.",
     "settings.language.section": "Language",
     "settings.language.label": "Interface language",
-    "settings.language.help": "Changes the interface and date formatting. The display time zone remains Asia/Jakarta.",
+    "settings.language.help": "Changes the interface and date formatting. Time zone follows the Time zone setting.",
     "settings.appearance.section": "Appearance",
     "settings.appearance.label": "Theme",
     "settings.appearance.help": "The theme is stored in this browser only.",
@@ -332,6 +332,15 @@
     "update.releaseNotes": "Changelog",
     "update.openRelease": "Open release",
     "update.ignoreVersion": "Ignore this version",
-    "update.dismissed": "This version is ignored."
+    "update.dismissed": "This version is ignored.",
+    "settings.timezone.section": "Time zone",
+    "settings.timezone.label": "Display time zone",
+    "settings.timezone.browser": "Browser time zone ({zone})",
+    "settings.timezone.help": "Active time zone: {zone}. Used for dates, times, and date calculations.",
+    "settings.timezone.invalid": "Enter a valid IANA time zone, for example Asia/Jakarta.",
+    "error.invalid_mime": "File type is not allowed.",
+    "error.file_too_large": "File is too large.",
+    "error.empty_file": "File is empty.",
+    "error.invalid_published_at": "Published time is invalid for the selected time zone."
   }
 }

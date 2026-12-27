@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "react-bootstrap";
 import { useIntl } from "react-intl";
-import { apiFetch } from "src/core/api";
+import { MediaPreview } from "src/components/Shared/MediaPreview";
+import { ApiError, apiFetch } from "src/core/api";
 import type { MediaAsset } from "src/core/content";
+import { useErrorMessage } from "src/core/i18n";
 
 type Pending = {
   id: string;
@@ -20,6 +22,7 @@ export function MediaUploader({
   onChange: (next: MediaAsset[]) => void;
 }) {
   const intl = useIntl();
+  const errorMessage = useErrorMessage();
   const inputRef = useRef<HTMLInputElement>(null);
   const valueRef = useRef(value);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -103,7 +106,10 @@ export function MediaUploader({
             ? {
                 ...entry,
                 status: "error",
-                error: err instanceof Error ? err.message : "upload failed",
+                error:
+                  err instanceof ApiError
+                    ? errorMessage(err.code, err.message)
+                    : intl.formatMessage({ id: "error.generic" }),
               }
             : entry,
         ),
@@ -168,11 +174,11 @@ export function MediaUploader({
           {value.map((asset, index) => (
             <li key={asset.id} className="hb-upload-list__row">
               <div className="hb-upload-list__info">
-                {asset.mime_type.startsWith("image/") ? (
-                  <img src={asset.url} alt={asset.original_name} className="hb-thumb" />
-                ) : (
-                  <span className="hb-thumb hb-thumb--file">{asset.mime_type}</span>
-                )}
+                <MediaPreview
+                  src={asset.url}
+                  mimeType={asset.mime_type}
+                  name={asset.original_name}
+                />
                 <span>{asset.original_name}</span>
               </div>
               <div className="hb-actions">
@@ -217,7 +223,11 @@ export function MediaUploader({
             {pending.map((item, index) => (
               <li key={item.id} className="hb-upload-list__row">
                 <div className="hb-upload-list__info">
-                  <img src={item.preview} alt={item.file.name} className="hb-thumb" />
+                  <MediaPreview
+                    src={item.preview}
+                    mimeType={item.file.type}
+                    name={item.file.name}
+                  />
                   <span>{item.file.name}</span>
                   {item.status === "uploading" && (
                     <span className="hb-muted">
@@ -227,7 +237,7 @@ export function MediaUploader({
                   {item.status === "error" && (
                     <>
                       <span className="hb-error-text">
-                        {intl.formatMessage({ id: "upload.failed" })}
+                        {item.error || intl.formatMessage({ id: "upload.failed" })}
                       </span>
                       <Button
                         type="button"

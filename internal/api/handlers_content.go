@@ -245,9 +245,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := s.content.Dashboard(r.Context(), admin.WorkspaceID)
+	data, err := s.content.Dashboard(r.Context(), admin.WorkspaceID, r.URL.Query().Get("timezone"))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load dashboard")
+		writeContentError(w, err)
 		return
 	}
 	pending, err := s.publishing.PendingComments(r.Context(), admin.WorkspaceID)
@@ -274,10 +274,16 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	month := r.URL.Query().Get("month")
+	timezone := r.URL.Query().Get("timezone")
 	if month == "" {
-		month = time.Now().In(time.FixedZone("Asia/Jakarta", 7*60*60)).Format("2006-01")
+		computed, err := content.MonthForTimezone(timezone)
+		if err != nil {
+			writeContentError(w, err)
+			return
+		}
+		month = computed
 	}
-	items, err := s.content.Calendar(r.Context(), admin.WorkspaceID, month)
+	items, err := s.content.Calendar(r.Context(), admin.WorkspaceID, month, timezone)
 	if err != nil {
 		writeContentError(w, err)
 		return
@@ -313,12 +319,11 @@ func (s *Server) allowPublicLookup(r *http.Request) bool {
 	cutoff := now.Add(-time.Minute)
 	s.publicMu.Lock()
 	defer s.publicMu.Unlock()
-	entries := s.publicHits[host][:0]
-	for _, entry := range s.publicHits[host] {
-		if entry.After(cutoff) {
-			entries = append(entries, entry)
-		}
+	if s.publicLastSweep.IsZero() || now.Sub(s.publicLastSweep) >= time.Minute {
+		sweepWindow(s.publicHits, cutoff)
+		s.publicLastSweep = now
 	}
+	entries := pruneWindow(s.publicHits[host], cutoff)
 	if len(entries) >= 60 {
 		s.publicHits[host] = entries
 		return false

@@ -24,10 +24,12 @@ export function LinksPage() {
       url: string;
       notes: string;
       archived: boolean;
-    }) =>
-      input.id
-        ? apiJSON(`/api/v1/links/${input.id}`, "PATCH", input)
-        : apiJSON("/api/v1/links", "POST", input),
+    }) => {
+      const { id, ...body } = input;
+      return id
+        ? apiJSON(`/api/v1/links/${id}`, "PATCH", body)
+        : apiJSON("/api/v1/links", "POST", body);
+    },
     onSuccess: async () => {
       setError("");
       setEditing(null);

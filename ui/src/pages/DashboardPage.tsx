@@ -4,12 +4,15 @@ import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
 import { apiFetch } from "src/core/api";
 import type { DashboardData, Distribution } from "src/core/content";
+import { useTimeZone } from "src/core/timezone";
 
 export function DashboardPage() {
   const intl = useIntl();
+  const { timeZone } = useTimeZone();
   const dashboard = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: () => apiFetch<DashboardData>("/api/v1/dashboard"),
+    queryKey: ["dashboard", timeZone],
+    queryFn: () =>
+      apiFetch<DashboardData>(`/api/v1/dashboard?timezone=${encodeURIComponent(timeZone)}`),
   });
   if (dashboard.isError) {
     return <Alert variant="danger">{intl.formatMessage({ id: "error.generic" })}</Alert>;

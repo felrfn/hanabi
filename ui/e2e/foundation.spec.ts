@@ -116,9 +116,13 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Dasbor" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "id-ID");
 
+  await page.getByLabel("Zona waktu tampilan").selectOption("Asia/Jakarta");
+  await expect(page.getByText(/Zona waktu aktif: Asia\/Jakarta/)).toBeVisible();
+
   await page.reload();
   await expect(page.getByRole("link", { name: "Pengaturan" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+  await expect(page.getByLabel("Zona waktu tampilan")).toHaveValue("Asia/Jakarta");
 
   await page.getByRole("button", { name: "Keluar" }).click();
   await expect(page).toHaveURL(/\/login$/);

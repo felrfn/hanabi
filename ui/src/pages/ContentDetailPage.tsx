@@ -5,6 +5,7 @@ import { useIntl } from "react-intl";
 import { Link, useParams } from "react-router-dom";
 import { MediaUploader } from "src/components/MediaUploader/MediaUploader";
 import { CopyButton } from "src/components/Shared/CopyButton";
+import { MediaPreview } from "src/components/Shared/MediaPreview";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import type { AccountGroup, AccountProfile, Platform } from "src/core/accounts";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
@@ -16,6 +17,7 @@ import {
   mediaAssets,
 } from "src/core/content";
 import { useErrorMessage } from "src/core/i18n";
+import { useTimeZone } from "src/core/timezone";
 
 type Tab = "source" | "variants" | "targets";
 
@@ -233,11 +235,11 @@ function MediaGallery({ items }: { items: Array<{ id: string; media: MediaAsset 
     <div className="hb-media-gallery">
       {items.map((item) => (
         <div key={item.id} className="hb-media-gallery__item">
-          {item.media.mime_type.startsWith("image/") ? (
-            <img src={item.media.url} alt={item.media.original_name} className="hb-thumb" />
-          ) : (
-            <span className="hb-thumb hb-thumb--file">{item.media.mime_type}</span>
-          )}
+          <MediaPreview
+            src={item.media.url}
+            mimeType={item.media.mime_type}
+            name={item.media.original_name}
+          />
         </div>
       ))}
     </div>
@@ -364,11 +366,9 @@ function VariantModal({
   const [error, setError] = useState("");
   const save = useMutation({
     mutationFn: () => {
-      const payload = {
-        platform,
-        caption,
-        media_ids: media.map((asset) => asset.id),
-      };
+      const payload = variant
+        ? { caption, media_ids: media.map((asset) => asset.id) }
+        : { platform, caption, media_ids: media.map((asset) => asset.id) };
       return variant
         ? apiJSON(`/api/v1/variants/${variant.id}`, "PATCH", payload)
         : apiJSON(`/api/v1/contents/${content.id}/variants`, "POST", payload);
@@ -457,6 +457,7 @@ function TargetModal({
   errorMessage: (code?: string, fallback?: string) => string;
 }) {
   const intl = useIntl();
+  const { timeZone } = useTimeZone();
   const existing = new Set(
     content.distributions.filter((d) => d.status !== "cancelled").map((d) => d.social_account_id),
   );
@@ -502,6 +503,7 @@ function TargetModal({
         "POST",
         {
           account_ids: selected,
+          timezone: timeZone,
         },
       ),
     onSuccess: async (data) => {

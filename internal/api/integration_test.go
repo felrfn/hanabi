@@ -308,7 +308,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("unexpected content public code: %q", contentCode)
 	}
 	status, body, _ = doJSON("POST", "/api/v1/contents/"+contentID+"/targets", map[string]any{
-		"group_ids": []string{groupID}, "account_ids": []string{},
+		"group_ids": []string{groupID}, "account_ids": []string{}, "timezone": "Asia/Jakarta",
 	}, csrf)
 	if status != 200 || body["added"].(float64) != 1 {
 		t.Fatalf("add targets: %d %v", status, body)
@@ -341,7 +341,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	}
 	secondID := body["content"].(map[string]any)["id"].(string)
 	status, body, _ = doJSON("POST", "/api/v1/contents/"+secondID+"/targets", map[string]any{
-		"account_ids": []string{accountID},
+		"account_ids": []string{accountID}, "timezone": "Asia/Jakarta",
 	}, csrf)
 	if status != 200 || body["added"].(float64) != 1 {
 		t.Fatalf("add second target: %d %v", status, body)
@@ -378,7 +378,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	}
 	thirdID := body["content"].(map[string]any)["id"].(string)
 	status, body, _ = doJSON("POST", "/api/v1/contents/"+thirdID+"/targets", map[string]any{
-		"account_ids": []string{accountID},
+		"account_ids": []string{accountID}, "timezone": "Asia/Jakarta",
 	}, csrf)
 	if status != 200 || body["added"].(float64) != 1 {
 		t.Fatalf("add third target: %d %v", status, body)
@@ -404,11 +404,25 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("clear planned date: %d %v", status, body)
 	}
 
-	status, body, _ = doJSON("GET", "/api/v1/dashboard", nil, "")
+	status, body, _ = doJSON("GET", "/api/v1/dashboard?timezone=Asia%2FJakarta", nil, "")
 	if status != 200 || len(body["scheduled"].([]any)) < 1 {
 		t.Fatalf("dashboard: %d %v", status, body)
 	}
-	status, body, _ = doJSON("GET", "/api/v1/calendar?month="+expectedSecond[:7], nil, "")
+	status, body, _ = doJSON("GET", "/api/v1/dashboard?timezone=Invalid%2FZone", nil, "")
+	if status != http.StatusBadRequest {
+		t.Fatalf("invalid timezone status = %d body=%v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/calendar?timezone=Invalid%2FZone", nil, "")
+	if status != http.StatusBadRequest {
+		t.Fatalf("invalid calendar timezone status = %d body=%v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/contents/"+contentID+"/targets", map[string]any{
+		"account_ids": []string{accountID}, "timezone": "Invalid/Zone",
+	}, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("invalid target timezone status = %d body=%v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/calendar?month="+expectedSecond[:7]+"&timezone=Asia%2FJakarta", nil, "")
 	if status != 200 || len(body["items"].([]any)) < 1 {
 		t.Fatalf("calendar: %d %v", status, body)
 	}

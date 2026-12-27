@@ -362,11 +362,15 @@ func (s *Service) SetCredentialOverride(ctx context.Context, workspaceID, actor,
 			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
 		}
 	}
-	notesCipher := ""
-	if input.CredentialNotes != nil && *input.CredentialNotes != "" {
-		notesCipher, err = s.vault.Encrypt(*input.CredentialNotes)
-		if err != nil {
-			return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+	notesCipher := record.OverrideNotesCiphertext
+	if input.CredentialNotes != nil {
+		if strings.TrimSpace(*input.CredentialNotes) == "" {
+			notesCipher = ""
+		} else {
+			notesCipher, err = s.vault.Encrypt(*input.CredentialNotes)
+			if err != nil {
+				return models.AccountProfile{}, invalid("vault_locked", "", "credential vault is locked")
+			}
 		}
 	}
 	if err := s.store.SetCredentialOverride(ctx, workspaceID, accountID, input.LoginMethod, input.LoginIdentifier, passwordCipher, notesCipher, time.Now()); err != nil {

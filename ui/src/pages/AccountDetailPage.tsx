@@ -17,13 +17,19 @@ import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import type { Distribution } from "src/core/content";
 import { useErrorMessage } from "src/core/i18n";
 
+type RevealedCredential = {
+  login_identifier: string;
+  password: string;
+  credential_notes: string;
+};
+
 export function AccountDetailPage() {
   const intl = useIntl();
   const errorMessage = useErrorMessage();
   const queryClient = useQueryClient();
   const { profileId } = useParams();
-  const [revealedProfile, setRevealedProfile] = useState<string | null>(null);
-  const [revealedAccounts, setRevealedAccounts] = useState<Record<string, string>>({});
+  const [revealedProfile, setRevealedProfile] = useState<RevealedCredential | null>(null);
+  const [revealedAccounts, setRevealedAccounts] = useState<Record<string, RevealedCredential>>({});
   const [notice, setNotice] = useState("");
   const [pageError, setPageError] = useState("");
   const [unlockState, setUnlockState] = useState<{
@@ -71,14 +77,33 @@ export function AccountDetailPage() {
   const applyReveal = async (
     result: RevealResult,
     action: "view" | "copy",
-    show: (value: string) => void,
+    show: (value: RevealedCredential) => void,
   ) => {
     if (action === "copy") {
       await navigator.clipboard.writeText(result.password || result.login_identifier);
       setNotice(intl.formatMessage({ id: "common.copied" }));
       return;
     }
-    show(result.password || "");
+    show({
+      login_identifier: result.login_identifier,
+      password: result.password ?? "",
+      credential_notes: result.credential_notes ?? "",
+    });
+  };
+
+  const revealText = (value: RevealedCredential) => {
+    const lines = [
+      `${intl.formatMessage({ id: "accounts.form.loginIdentifier" })}: ${value.login_identifier}`,
+    ];
+    if (value.password) {
+      lines.push(`${intl.formatMessage({ id: "accounts.form.password" })}: ${value.password}`);
+    }
+    if (value.credential_notes) {
+      lines.push(
+        `${intl.formatMessage({ id: "credentials.overrideNotes" })}: ${value.credential_notes}`,
+      );
+    }
+    return lines.join("\n");
   };
 
   const revealProfile = async (action: "view" | "copy") => {
@@ -221,7 +246,9 @@ export function AccountDetailPage() {
             </Button>
           )}
         </div>
-        {revealedProfile !== null && <pre className="hb-key-box">{revealedProfile || "—"}</pre>}
+        {revealedProfile !== null && (
+          <pre className="hb-key-box">{revealText(revealedProfile)}</pre>
+        )}
       </section>
 
       <section>
@@ -296,7 +323,7 @@ export function AccountDetailPage() {
                 </Button>
               </div>
               {revealedAccounts[account.id] !== undefined && (
-                <pre className="hb-key-box">{revealedAccounts[account.id] || "—"}</pre>
+                <pre className="hb-key-box">{revealText(revealedAccounts[account.id])}</pre>
               )}
             </article>
           ))}

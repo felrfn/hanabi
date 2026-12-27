@@ -63,7 +63,7 @@ For example, to add Simplified Chinese:
 - Do not translate product names, platform names, status identifiers, commands, or configuration keys.
 - Missing keys fall back to English at runtime, but complete translations are preferred. Partial translations are allowed.
 - Use the native language name in the `name` field.
-- The interface language changes UI text and the locale used for dates, times, and numbers. The display time zone stays `Asia/Jakarta`.
+- The interface language changes UI text and the locale used for dates, times, and numbers. The display time zone follows the browser by default and can be changed in Settings under `Time zone`.
 
 ## Validation
 

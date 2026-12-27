@@ -3,7 +3,26 @@ package api
 import (
 	"net/http"
 	"strings"
+	"time"
 )
+
+func (s *Server) allowManualUpdateCheck(adminID string) bool {
+	now := time.Now()
+	cutoff := now.Add(-5 * time.Minute)
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	if s.updateLastSweep.IsZero() || now.Sub(s.updateLastSweep) >= 5*time.Minute {
+		sweepWindow(s.updateChecks, cutoff)
+		s.updateLastSweep = now
+	}
+	entries := pruneWindow(s.updateChecks[adminID], cutoff)
+	if len(entries) >= 3 {
+		s.updateChecks[adminID] = entries
+		return false
+	}
+	s.updateChecks[adminID] = append(entries, now)
+	return true
+}
 
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	_, admin, ok := s.requireAdmin(w, r)
@@ -21,6 +40,10 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	sess, admin, ok := s.requireAdmin(w, r)
 	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	if !s.allowManualUpdateCheck(admin.ID) {
+		writeError(w, http.StatusTooManyRequests, "too_many_requests", "too many update checks; try again later")
 		return
 	}
 	status, err := s.update.Check(r.Context(), admin.WorkspaceID, s.version, true)

@@ -1,22 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Button } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
 import { apiFetch } from "src/core/api";
 import type { Distribution } from "src/core/content";
 import { useLocale } from "src/core/i18n";
-
-function monthInJakarta(): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(new Date());
-  const year = parts.find((part) => part.type === "year")?.value ?? "2026";
-  const month = parts.find((part) => part.type === "month")?.value ?? "01";
-  return `${year}-${month}`;
-}
+import { monthLabel, todayInZone, weekdayLabels } from "src/core/time";
+import { useTimeZone } from "src/core/timezone";
 
 function shiftMonth(month: string, delta: number): string {
   const [year, m] = month.split("-").map(Number);
@@ -27,13 +18,24 @@ function shiftMonth(month: string, delta: number): string {
 export function CalendarPage() {
   const intl = useIntl();
   const { locale } = useLocale();
-  const current = monthInJakarta();
+  const { timeZone } = useTimeZone();
+  const today = todayInZone(timeZone);
+  const current = today.slice(0, 7);
   const [month, setMonth] = useState(current);
-  const [selectedDay, setSelectedDay] = useState(`${current}-01`);
+  const [selectedDay, setSelectedDay] = useState(today);
+
+  useEffect(() => {
+    const nextToday = todayInZone(timeZone);
+    setMonth(nextToday.slice(0, 7));
+    setSelectedDay(nextToday);
+  }, [timeZone]);
+
   const calendar = useQuery({
-    queryKey: ["calendar", month],
+    queryKey: ["calendar", month, timeZone],
     queryFn: () =>
-      apiFetch<{ month: string; items: Distribution[] }>(`/api/v1/calendar?month=${month}`),
+      apiFetch<{ month: string; items: Distribution[] }>(
+        `/api/v1/calendar?month=${month}&timezone=${encodeURIComponent(timeZone)}`,
+      ),
   });
   const items = calendar.data?.items ?? [];
   const byDay = useMemo(() => {
@@ -60,18 +62,17 @@ export function CalendarPage() {
     }
     return result;
   }, [daysInMonth, firstWeekday, month]);
-  const weekdayNames = Array.from({ length: 7 }, (_, index) =>
-    new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "Asia/Jakarta" }).format(
-      new Date(Date.UTC(2026, 0, 4 + index)),
-    ),
-  );
+  const weekdayNames = useMemo(() => weekdayLabels(locale), [locale]);
   const dayItems = byDay.get(selectedDay) ?? [];
 
   const changeMonth = (next: string) => {
     setMonth(next);
-    const nextItems = next === month ? items : [];
-    const firstDated = nextItems.find((item) => item.planned_date.startsWith(next));
-    setSelectedDay(firstDated?.planned_date ?? `${next}-01`);
+    setSelectedDay(`${next}-01`);
+  };
+  const goToToday = () => {
+    const todayInActiveZone = todayInZone(timeZone);
+    setMonth(todayInActiveZone.slice(0, 7));
+    setSelectedDay(todayInActiveZone);
   };
 
   return (
@@ -80,17 +81,11 @@ export function CalendarPage() {
         <Button variant="secondary" size="sm" onClick={() => changeMonth(shiftMonth(month, -1))}>
           ←
         </Button>
-        <strong>
-          {new Intl.DateTimeFormat(locale, {
-            month: "long",
-            year: "numeric",
-            timeZone: "Asia/Jakarta",
-          }).format(new Date(Date.UTC(year, monthNumber - 1, 1)))}
-        </strong>
+        <strong>{monthLabel(month, locale)}</strong>
         <Button variant="secondary" size="sm" onClick={() => changeMonth(shiftMonth(month, 1))}>
           →
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => changeMonth(current)}>
+        <Button variant="secondary" size="sm" onClick={goToToday}>
           {intl.formatMessage({ id: "calendar.today" })}
         </Button>
       </div>

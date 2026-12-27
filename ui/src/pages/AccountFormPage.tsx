@@ -82,7 +82,7 @@ export function AccountFormPage() {
       login_method: form.login_method,
       account_notes: form.account_notes,
       platforms: editing ? [] : form.platforms,
-      category_ids: form.category_ids,
+      category_ids: editing ? [] : form.category_ids,
       archived: form.archived,
     };
     if (form.password) payload.password = form.password;
@@ -215,19 +215,25 @@ export function AccountFormPage() {
           </p>
         )}
 
-        <h3 className="hb-subheading">{intl.formatMessage({ id: "accounts.form.categories" })}</h3>
-        <div className="hb-checkbox-grid">
-          {categoryList.map((category) => (
-            <Form.Check
-              key={category.id}
-              type="checkbox"
-              id={`account-category-${category.id}`}
-              checked={form.category_ids.includes(category.id)}
-              onChange={() => toggle("category_ids", category.id)}
-              label={category.name}
-            />
-          ))}
-        </div>
+        {!editing && (
+          <>
+            <h3 className="hb-subheading">
+              {intl.formatMessage({ id: "accounts.form.categories" })}
+            </h3>
+            <div className="hb-checkbox-grid">
+              {categoryList.map((category) => (
+                <Form.Check
+                  key={category.id}
+                  type="checkbox"
+                  id={`account-category-${category.id}`}
+                  checked={form.category_ids.includes(category.id)}
+                  onChange={() => toggle("category_ids", category.id)}
+                  label={category.name}
+                />
+              ))}
+            </div>
+          </>
+        )}
 
         {editing && (
           <Form.Check

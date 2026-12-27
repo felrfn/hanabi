@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom
 import { getSession } from "src/core/api";
 import { LocaleProvider } from "src/core/i18n";
 import { ThemeProvider } from "src/core/theme";
+import { TimeZoneProvider } from "src/core/timezone";
 import { AppShell } from "src/layouts/AppShell";
 import { AccountDetailPage } from "src/pages/AccountDetailPage";
 import { AccountFormPage } from "src/pages/AccountFormPage";
@@ -40,37 +41,39 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <LocaleProvider>
-        <ThemeProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/setup" element={<SetupPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route element={<ProtectedRoute />}>
-                <Route element={<AppShell />}>
-                  <Route index element={<DashboardPage />} />
-                  <Route path="content" element={<ContentListPage />} />
-                  <Route path="content/new" element={<ContentFormPage />} />
-                  <Route path="content/:contentId" element={<ContentDetailPage />} />
-                  <Route path="content/:contentId/edit" element={<ContentFormPage />} />
-                  <Route path="calendar" element={<CalendarPage />} />
-                  <Route path="accounts" element={<AccountsPage />} />
-                  <Route path="accounts/new" element={<AccountFormPage />} />
-                  <Route path="accounts/:profileId" element={<AccountDetailPage />} />
-                  <Route path="accounts/:profileId/edit" element={<AccountFormPage />} />
-                  <Route path="links" element={<LinksPage />} />
-                  <Route path="moderation" element={<PlaceholderPage />} />
-                  <Route path="history" element={<HistoryPage />} />
-                  <Route
-                    path="distributions/:distributionId"
-                    element={<DistributionDetailPage />}
-                  />
-                  <Route path="settings" element={<SettingsPage />} />
+        <TimeZoneProvider>
+          <ThemeProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/setup" element={<SetupPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route element={<ProtectedRoute />}>
+                  <Route element={<AppShell />}>
+                    <Route index element={<DashboardPage />} />
+                    <Route path="content" element={<ContentListPage />} />
+                    <Route path="content/new" element={<ContentFormPage />} />
+                    <Route path="content/:contentId" element={<ContentDetailPage />} />
+                    <Route path="content/:contentId/edit" element={<ContentFormPage />} />
+                    <Route path="calendar" element={<CalendarPage />} />
+                    <Route path="accounts" element={<AccountsPage />} />
+                    <Route path="accounts/new" element={<AccountFormPage />} />
+                    <Route path="accounts/:profileId" element={<AccountDetailPage />} />
+                    <Route path="accounts/:profileId/edit" element={<AccountFormPage />} />
+                    <Route path="links" element={<LinksPage />} />
+                    <Route path="moderation" element={<PlaceholderPage />} />
+                    <Route path="history" element={<HistoryPage />} />
+                    <Route
+                      path="distributions/:distributionId"
+                      element={<DistributionDetailPage />}
+                    />
+                    <Route path="settings" element={<SettingsPage />} />
+                  </Route>
                 </Route>
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-        </ThemeProvider>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </ThemeProvider>
+        </TimeZoneProvider>
       </LocaleProvider>
     </QueryClientProvider>
   );
