@@ -28,6 +28,7 @@ function validateLocale(file: LocaleFile, path: string): LocaleFile {
 }
 
 export const DEFAULT_LOCALE = "en-US";
+export const LOCALE_STORAGE_KEY = "hanabi.locale";
 
 export const locales: LocaleFile[] = Object.entries(localeModules)
   .map(([path, mod]) => validateLocale(mod.default, path))
@@ -54,4 +55,10 @@ export function getLocale(code: string): LocaleFile {
 export function resolveStoredLocale(value: string | null): string {
   if (value && localeMap.has(value)) return value;
   return DEFAULT_LOCALE;
+}
+
+export function hasStoredLocalePreference(): boolean {
+  if (typeof window === "undefined") return false;
+  const value = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+  return value !== null && localeMap.has(value);
 }

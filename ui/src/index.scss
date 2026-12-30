@@ -218,6 +218,20 @@ a {
   padding: 24px;
 }
 
+.hb-language-list {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.hb-language-option {
+  width: 100%;
+}
+
+.hb-language-footer {
+  margin-top: 12px;
+}
+
 .hb-auth-card {
   max-width: 480px;
   width: 100%;

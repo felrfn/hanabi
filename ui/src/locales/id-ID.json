@@ -544,6 +544,11 @@
     "error.browse_not_found": "Folder tidak ditemukan.",
     "error.browse_unavailable": "Folder tidak dapat dibuka.",
     "error.browse_not_directory": "Path bukan folder.",
-    "error.setup_invalid_path": "Periksa root media dan path file master key."
+    "error.setup_invalid_path": "Periksa root media dan path file master key.",
+    "setup.language.title": "Pilih bahasa",
+    "setup.language.description": "Pilih bahasa antarmuka. Bahasa dapat diubah nanti di Pengaturan.",
+    "setup.language.continue": "Lanjutkan",
+    "setup.language.change": "Ganti bahasa",
+    "setup.language.back": "Kembali ke setup"
   }
 }

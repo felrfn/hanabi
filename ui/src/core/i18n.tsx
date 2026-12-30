@@ -7,9 +7,13 @@ import {
   useState,
 } from "react";
 import { IntlProvider, useIntl } from "react-intl";
-import { DEFAULT_LOCALE, getLocale, locales, resolveStoredLocale } from "./locales";
-
-const LOCALE_KEY = "hanabi.locale";
+import {
+  DEFAULT_LOCALE,
+  getLocale,
+  LOCALE_STORAGE_KEY,
+  locales,
+  resolveStoredLocale,
+} from "./locales";
 
 type LocaleContextValue = {
   locale: string;
@@ -21,7 +25,7 @@ const LocaleContext = createContext<LocaleContextValue | null>(null);
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState(() => {
     if (typeof window === "undefined") return DEFAULT_LOCALE;
-    return resolveStoredLocale(window.localStorage.getItem(LOCALE_KEY));
+    return resolveStoredLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY));
   });
   const active = getLocale(locale);
   const base = getLocale(DEFAULT_LOCALE);
@@ -31,7 +35,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
       locale: active.locale,
       setLocale: (next) => {
         const resolved = resolveStoredLocale(next);
-        window.localStorage.setItem(LOCALE_KEY, resolved);
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, resolved);
         setLocaleState(resolved);
       },
     }),

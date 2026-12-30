@@ -3,6 +3,12 @@ import { expect, test } from "@playwright/test";
 test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
+  await expect(page.getByRole("heading", { name: "Choose your language" })).toBeVisible();
+  await page.getByRole("radio", { name: "Bahasa Indonesia" }).click();
+  await expect(page.getByRole("heading", { name: "Pilih bahasa" })).toBeVisible();
+  await page.getByRole("radio", { name: "English (US)" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Set up Hanabi" })).toBeVisible();
 
   const mediaInput = page.locator("#setup-media-root");
   const keyInput = page.locator("#setup-key-file");

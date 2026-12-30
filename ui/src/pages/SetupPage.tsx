@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
-import { FormattedMessage, useIntl } from "react-intl";
+import { useIntl } from "react-intl";
 import { useNavigate } from "react-router-dom";
 import { PathBrowserModal } from "src/components/Setup/PathBrowserModal";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
-import { useErrorMessage } from "src/core/i18n";
+import { useErrorMessage, useLocale } from "src/core/i18n";
+import { hasStoredLocalePreference } from "src/core/locales";
 import { anyCloudSyncPath, basenameServerPath, parentServerPath } from "src/core/paths";
 
 type SetupStatus = {
@@ -29,6 +30,7 @@ type SetupResult = {
 
 export function SetupPage() {
   const intl = useIntl();
+  const { locale, setLocale, locales } = useLocale();
   const errorMessage = useErrorMessage();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -48,6 +50,9 @@ export function SetupPage() {
   const [result, setResult] = useState<SetupResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [languageFirstRun] = useState(() => !hasStoredLocalePreference());
+  const [languageStep, setLanguageStep] = useState(languageFirstRun);
+  const [selectedLocale, setSelectedLocale] = useState(locale);
   const [browser, setBrowser] = useState<{
     field: "media_root" | "credential_key_file";
   } | null>(null);
@@ -147,6 +152,55 @@ export function SetupPage() {
           <Button disabled={!confirmed} onClick={() => navigate("/login", { replace: true })}>
             {intl.formatMessage({ id: "setup.key.continue" })}
           </Button>
+        </section>
+      </main>
+    );
+  }
+
+  if (languageStep) {
+    const continueSetup = () => {
+      setLocale(selectedLocale);
+      setLanguageStep(false);
+    };
+    return (
+      <main className="hb-auth-page">
+        <section className="hb-card hb-auth-card">
+          <h1>{intl.formatMessage({ id: "setup.language.title" })}</h1>
+          <p>{intl.formatMessage({ id: "setup.language.description" })}</p>
+          <div
+            className="hb-language-list"
+            role="radiogroup"
+            aria-label={intl.formatMessage({ id: "setup.language.title" })}
+          >
+            {locales.map((item) => (
+              <Button
+                key={item.locale}
+                type="button"
+                role="radio"
+                aria-checked={selectedLocale === item.locale}
+                variant={selectedLocale === item.locale ? "primary" : "outline-secondary"}
+                className="hb-language-option"
+                lang={item.locale}
+                dir={item.direction}
+                onClick={() => {
+                  setSelectedLocale(item.locale);
+                  setLocale(item.locale);
+                }}
+              >
+                {item.name}
+              </Button>
+            ))}
+          </div>
+          <div className="hb-actions">
+            <Button type="button" onClick={continueSetup}>
+              {intl.formatMessage({ id: "setup.language.continue" })}
+            </Button>
+            {!languageFirstRun && (
+              <Button type="button" variant="secondary" onClick={() => setLanguageStep(false)}>
+                {intl.formatMessage({ id: "setup.language.back" })}
+              </Button>
+            )}
+          </div>
         </section>
       </main>
     );
@@ -337,9 +391,19 @@ export function SetupPage() {
             {intl.formatMessage({ id: mutation.isPending ? "setup.submitting" : "setup.submit" })}
           </Button>
         </Form>
-        <p className="hb-muted hb-language-hint">
-          <FormattedMessage id="settings.language.help" />
-        </p>
+        <div className="hb-language-footer">
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            onClick={() => {
+              setSelectedLocale(locale);
+              setLanguageStep(true);
+            }}
+          >
+            {intl.formatMessage({ id: "setup.language.change" })}
+          </Button>
+        </div>
       </section>
       {browser && (
         <PathBrowserModal

@@ -2,6 +2,12 @@
 
 Hanabi shows `/setup` until a workspace and admin account exist. Keep the instance on the local machine or behind a firewall until setup is complete.
 
+## Choose a language
+
+On the first visit without a stored interface language, `/setup` asks for a language before showing the setup form. Languages are listed with their native names, such as `English (US)` and `Bahasa Indonesia`. Selecting one changes the interface immediately and stores the browser preference in `localStorage` under `hanabi.locale`. The form has a **Change language** action to reopen the chooser.
+
+If a language preference is already stored, the chooser is skipped and setup continues in that language. The login page and the rest of the application use the same preference. Language can also be changed later under Settings.
+
 ## Locations
 
 Two kinds of paths appear on the setup page.

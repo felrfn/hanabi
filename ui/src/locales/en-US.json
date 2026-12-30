@@ -544,6 +544,11 @@
     "error.browse_not_found": "Folder not found.",
     "error.browse_unavailable": "Folder cannot be opened.",
     "error.browse_not_directory": "Path is not a folder.",
-    "error.setup_invalid_path": "Check the media root and credential key path."
+    "error.setup_invalid_path": "Check the media root and credential key path.",
+    "setup.language.title": "Choose your language",
+    "setup.language.description": "Choose the interface language. You can change it later in Settings.",
+    "setup.language.continue": "Continue",
+    "setup.language.change": "Change language",
+    "setup.language.back": "Back to setup"
   }
 }
