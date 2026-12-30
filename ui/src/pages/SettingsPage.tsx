@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Form } from "react-bootstrap";
+import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { ModerationReasonsSection } from "src/components/Settings/ModerationReasonsSection";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
@@ -70,6 +70,10 @@ export function SettingsPage() {
     timeZonePreference === "browser" ? "" : timeZonePreference,
   );
   const [timeZoneError, setTimeZoneError] = useState("");
+  const [resetModal, setResetModal] = useState(false);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirmation, setResetConfirmation] = useState("");
+  const [resetError, setResetError] = useState("");
 
   useEffect(() => {
     if (timeZonePreference !== "browser") setCustomTimeZone(timeZonePreference);
@@ -149,6 +153,22 @@ export function SettingsPage() {
       setPasswordSaved(true);
       setPasswordForm({ current: "", next: "" });
     },
+  });
+  const resetData = useMutation({
+    mutationFn: () =>
+      apiJSON<{ reset: boolean; setup_required: boolean }>("/api/v1/database/reset", "POST", {
+        password: resetPassword,
+        confirmation: resetConfirmation,
+      }),
+    onSuccess: () => {
+      window.location.assign("/setup");
+    },
+    onError: (err) =>
+      setResetError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
   });
 
   const submitSettings = (event: FormEvent) => {
@@ -302,6 +322,21 @@ export function SettingsPage() {
         <p>{intl.formatMessage({ id: "settings.data.backupHelp" })}</p>
         <Button as="a" href="/api/v1/database/backup" variant="secondary">
           {intl.formatMessage({ id: "settings.data.downloadBackup" })}
+        </Button>
+        <h3 className="hb-subheading mb-2">
+          {intl.formatMessage({ id: "settings.data.resetSection" })}
+        </h3>
+        <p className="hb-muted">{intl.formatMessage({ id: "settings.data.resetHelp" })}</p>
+        <Button
+          variant="danger"
+          onClick={() => {
+            setResetError("");
+            setResetPassword("");
+            setResetConfirmation("");
+            setResetModal(true);
+          }}
+        >
+          {intl.formatMessage({ id: "settings.data.resetButton" })}
         </Button>
       </section>
 
@@ -511,6 +546,75 @@ export function SettingsPage() {
         <p className="hb-version">{data.version}</p>
       </section>
       <p className="hb-muted hb-span-all">{intl.formatMessage({ id: "settings.description" })}</p>
+
+      {resetModal && (
+        <Modal show onHide={() => setResetModal(false)} centered backdrop="static" enforceFocus>
+          <Form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setResetError("");
+              resetData.mutate();
+            }}
+          >
+            <Modal.Header closeButton>
+              <Modal.Title>{intl.formatMessage({ id: "settings.data.resetTitle" })}</Modal.Title>
+            </Modal.Header>
+            <Modal.Body>
+              <Alert variant="warning">
+                {intl.formatMessage({ id: "settings.data.resetWarning" })}
+              </Alert>
+              {resetError && <Alert variant="danger">{resetError}</Alert>}
+              <Form.Group className="mb-3" controlId="settings-reset-password">
+                <Form.Label>
+                  {intl.formatMessage({ id: "settings.data.resetPassword" })}
+                  <RequiredMark />
+                </Form.Label>
+                <Form.Control
+                  type="password"
+                  value={resetPassword}
+                  onChange={(event) => setResetPassword(event.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+              </Form.Group>
+              <Form.Group controlId="settings-reset-confirmation">
+                <Form.Label>
+                  {intl.formatMessage({ id: "settings.data.resetConfirmation" })}
+                  <RequiredMark />
+                </Form.Label>
+                <Form.Control
+                  value={resetConfirmation}
+                  onChange={(event) => setResetConfirmation(event.target.value)}
+                  placeholder="RESET"
+                  required
+                />
+                <Form.Text>
+                  {intl.formatMessage({ id: "settings.data.resetConfirmationHelp" })}
+                </Form.Text>
+              </Form.Group>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => setResetModal(false)}
+                disabled={resetData.isPending}
+              >
+                {intl.formatMessage({ id: "common.cancel" })}
+              </Button>
+              <Button
+                variant="danger"
+                type="submit"
+                disabled={resetData.isPending || !resetPassword || resetConfirmation !== "RESET"}
+              >
+                {intl.formatMessage({
+                  id: resetData.isPending ? "settings.data.resetting" : "settings.data.resetSubmit",
+                })}
+              </Button>
+            </Modal.Footer>
+          </Form>
+        </Modal>
+      )}
     </div>
   );
 }

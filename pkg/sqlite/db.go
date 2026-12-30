@@ -112,3 +112,12 @@ func (s *Store) Close() error {
 	}
 	return first
 }
+
+func (s *Store) Adopt(other *Store) {
+	s.Write = other.Write
+	s.Read = other.Read
+	s.lock = other.lock
+	other.Write = nil
+	other.Read = nil
+	other.lock = nil
+}

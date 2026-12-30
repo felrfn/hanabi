@@ -10,6 +10,7 @@ This is the English (US) documentation source. When a translation differs from t
 - [Public references](public-references.md): public codes and lookup API.
 - [Moderation and replacements](moderation.md): cases, targets, account status, and replacement workflows.
 - [Backup and restore](operations/backup-restore.md): database snapshots, media, and credential keys.
+- [Reset and uninstall](operations/reset-uninstall.md): resetting data and removing Hanabi.
 
 ## Contributing
 

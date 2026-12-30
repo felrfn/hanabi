@@ -78,6 +78,7 @@ func (s *Server) Router() http.Handler {
 		r.Post("/update/dismiss", s.handleUpdateDismiss)
 
 		r.Get("/database/backup", s.handleBackupDownload)
+		r.Post("/database/reset", s.handleResetData)
 		r.Get("/archive", s.handleArchive)
 
 		r.Post("/media", s.handleUploadMedia)

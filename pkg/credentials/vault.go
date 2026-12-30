@@ -36,6 +36,12 @@ func (v *Vault) Available() bool {
 	return v.loadLocked() == nil
 }
 
+func (v *Vault) Clear() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.key = nil
+}
+
 func (v *Vault) Encrypt(plaintext string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()

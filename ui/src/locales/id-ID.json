@@ -51,8 +51,6 @@
     "dashboard.empty": "Setup selesai. Perencanaan akun dan konten hadir pada plan berikutnya.",
     "setup.title": "Siapkan Hanabi",
     "setup.description": "Buat workspace, akun admin, lokasi media, dan master key kredensial.",
-    "setup.token": "Token setup",
-    "setup.tokenHelp": "Temukan token di log server atau HANABI_SETUP_TOKEN.",
     "setup.workspaceName": "Nama workspace",
     "setup.username": "Username admin",
     "setup.password": "Password",
@@ -203,7 +201,6 @@
     "accounts.groupSaved": "Grup tersimpan.",
     "error.network": "Tidak dapat menghubungi server.",
     "error.invalid_credentials": "Username atau password salah.",
-    "error.invalid_setup_token": "Token setup tidak valid.",
     "error.setup_completed": "Setup sudah selesai.",
     "error.csrf_invalid": "Sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.",
     "error.password_too_short": "Password minimal 8 karakter.",
@@ -509,6 +506,19 @@
     "moderation.detail.linkDistribution": "Tautkan Distribution",
     "moderation.detail.noEligibleDistributions": "Tidak ada Distribution published lain di akun ini.",
     "error.invalid_link_distribution": "Hanya kasus akun yang dapat menautkan Distribution dari akun yang sama.",
-    "error.comment_archived": "Komentar yang diarsipkan tidak dapat diedit."
+    "error.comment_archived": "Komentar yang diarsipkan tidak dapat diedit.",
+    "settings.data.resetSection": "Reset data",
+    "settings.data.resetHelp": "Hapus database, media, master key kredensial, sesi, dan data plugin. Hanabi akan kembali ke setup.",
+    "settings.data.resetButton": "Reset semua data",
+    "settings.data.resetTitle": "Reset semua data Hanabi",
+    "settings.data.resetWarning": "Ini menghapus database dan media secara permanen. Unduh backup terlebih dahulu jika data masih diperlukan.",
+    "settings.data.resetPassword": "Password admin",
+    "settings.data.resetConfirmation": "Ketik RESET untuk konfirmasi",
+    "settings.data.resetConfirmationHelp": "Masukkan RESET persis seperti yang ditampilkan.",
+    "settings.data.resetSubmit": "Reset semua data",
+    "settings.data.resetting": "Mereset...",
+    "error.invalid_confirmation": "Ketik RESET untuk konfirmasi.",
+    "error.invalid_reset_path": "Path data yang dikonfigurasi tidak aman untuk direset.",
+    "error.reset_failed": "Gagal mereset data."
   }
 }

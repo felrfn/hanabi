@@ -51,8 +51,6 @@
     "dashboard.empty": "Setup is complete. Account and content planning arrive in the next plans.",
     "setup.title": "Set up Hanabi",
     "setup.description": "Create the workspace, admin account, media location, and credential master key.",
-    "setup.token": "Setup token",
-    "setup.tokenHelp": "Find the token in the server log or in HANABI_SETUP_TOKEN.",
     "setup.workspaceName": "Workspace name",
     "setup.username": "Admin username",
     "setup.password": "Password",
@@ -203,7 +201,6 @@
     "accounts.groupSaved": "Group saved.",
     "error.network": "Cannot reach the server.",
     "error.invalid_credentials": "Invalid username or password.",
-    "error.invalid_setup_token": "Invalid setup token.",
     "error.setup_completed": "Setup has already been completed.",
     "error.csrf_invalid": "Session expired. Reload the page and try again.",
     "error.password_too_short": "Password must be at least 8 characters.",
@@ -509,6 +506,19 @@
     "moderation.detail.linkDistribution": "Link distribution",
     "moderation.detail.noEligibleDistributions": "No other published distributions on this account.",
     "error.invalid_link_distribution": "Only account cases can link distributions on the same account.",
-    "error.comment_archived": "Archived comments cannot be edited."
+    "error.comment_archived": "Archived comments cannot be edited.",
+    "settings.data.resetSection": "Reset data",
+    "settings.data.resetHelp": "Delete the database, media, credential master key, sessions, and plugin data. Hanabi will return to setup.",
+    "settings.data.resetButton": "Reset all data",
+    "settings.data.resetTitle": "Reset all Hanabi data",
+    "settings.data.resetWarning": "This permanently deletes the database and media. Download a backup first if you need to keep the data.",
+    "settings.data.resetPassword": "Admin password",
+    "settings.data.resetConfirmation": "Type RESET to confirm",
+    "settings.data.resetConfirmationHelp": "Enter RESET exactly as shown.",
+    "settings.data.resetSubmit": "Reset all data",
+    "settings.data.resetting": "Resetting...",
+    "error.invalid_confirmation": "Type RESET to confirm.",
+    "error.invalid_reset_path": "The configured data path is not safe to reset.",
+    "error.reset_failed": "Failed to reset data."
   }
 }

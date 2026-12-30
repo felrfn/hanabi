@@ -17,13 +17,9 @@ import (
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
 
-var (
-	ErrAlreadySetup = errors.New("setup already completed")
-	ErrInvalidToken = errors.New("invalid setup token")
-)
+var ErrAlreadySetup = errors.New("setup already completed")
 
 type Request struct {
-	Token             string `json:"token"`
 	WorkspaceName     string `json:"workspace_name"`
 	Username          string `json:"username"`
 	Password          string `json:"password"`
@@ -47,16 +43,14 @@ type Status struct {
 	DatabasePath     string `json:"database_path"`
 	DefaultMediaRoot string `json:"default_media_root"`
 	DefaultKeyFile   string `json:"default_credential_key_file"`
-	NeedsToken       bool   `json:"needs_token"`
 }
 
 type Service struct {
 	store *sqlite.Store
-	token string
 }
 
-func NewService(store *sqlite.Store, token string) *Service {
-	return &Service{store: store, token: token}
+func NewService(store *sqlite.Store) *Service {
+	return &Service{store: store}
 }
 
 func (s *Service) Status(ctx context.Context) (Status, error) {
@@ -64,7 +58,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Configured: configured, NeedsToken: !configured}, nil
+	return Status{Configured: configured}, nil
 }
 
 func (s *Service) Setup(ctx context.Context, req Request) (Result, error) {
@@ -74,9 +68,6 @@ func (s *Service) Setup(ctx context.Context, req Request) (Result, error) {
 	}
 	if configured {
 		return Result{}, ErrAlreadySetup
-	}
-	if !auth.ValidateCSRF(s.token, req.Token) {
-		return Result{}, ErrInvalidToken
 	}
 	workspaceName := strings.TrimSpace(req.WorkspaceName)
 	username := strings.TrimSpace(req.Username)

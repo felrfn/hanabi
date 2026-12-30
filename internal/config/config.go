@@ -13,24 +13,22 @@ import (
 )
 
 type Config struct {
-	ListenAddr         string `yaml:"listen_addr"`
-	DataDir            string `yaml:"data_dir"`
-	ConfigDir          string `yaml:"config_dir"`
-	DatabasePath       string `yaml:"database_path"`
-	MediaRoot          string `yaml:"media_root"`
-	CredentialKeyFile  string `yaml:"credential_key_file"`
-	SessionSecret      string `yaml:"session_secret"`
-	SetupToken         string `yaml:"setup_token"`
-	UpdateRepo         string `yaml:"update_repo"`
-	SecureCookies      bool   `yaml:"secure_cookies"`
-	AllowSetupTokenLog bool   `yaml:"allow_setup_token_log"`
+	ListenAddr        string `yaml:"listen_addr"`
+	DataDir           string `yaml:"data_dir"`
+	ConfigDir         string `yaml:"config_dir"`
+	ConfigFile        string `yaml:"-"`
+	DatabasePath      string `yaml:"database_path"`
+	MediaRoot         string `yaml:"media_root"`
+	CredentialKeyFile string `yaml:"credential_key_file"`
+	SessionSecret     string `yaml:"session_secret"`
+	UpdateRepo        string `yaml:"update_repo"`
+	SecureCookies     bool   `yaml:"secure_cookies"`
 }
 
 func Defaults() Config {
 	return Config{
-		ListenAddr:         "127.0.0.1:8080",
-		UpdateRepo:         "",
-		AllowSetupTokenLog: true,
+		ListenAddr: "127.0.0.1:8080",
+		UpdateRepo: "",
 	}
 }
 
@@ -88,6 +86,7 @@ func Load(args []string, getenv func(string) string, goos string) (Config, error
 	if configFile == "" {
 		configFile = filepath.Join(cfg.ConfigDir, "config.yaml")
 	}
+	cfg.ConfigFile = cleanPath(configFile)
 	if err := loadYAML(configFile, &cfg); err != nil {
 		return Config{}, err
 	}
@@ -135,7 +134,6 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 		"HANABI_MEDIA_ROOT":     &cfg.MediaRoot,
 		"HANABI_CREDENTIAL_KEY": &cfg.CredentialKeyFile,
 		"HANABI_SESSION_SECRET": &cfg.SessionSecret,
-		"HANABI_SETUP_TOKEN":    &cfg.SetupToken,
 		"HANABI_UPDATE_REPO":    &cfg.UpdateRepo,
 	}
 	for key, target := range envs {

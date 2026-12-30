@@ -56,6 +56,10 @@ func run(args []string) error {
 		return runBackup(rest)
 	case "restore":
 		return runRestore(rest)
+	case "reset":
+		return runReset(rest)
+	case "uninstall":
+		return runUninstall(rest)
 	case "admin":
 		return runAdmin(rest)
 	case "version":
@@ -70,7 +74,7 @@ func run(args []string) error {
 }
 
 func printUsage() {
-	fmt.Println("Usage: hanabi <serve|migrate|backup|restore|admin|version> [flags]")
+	fmt.Println("Usage: hanabi <serve|migrate|backup|restore|reset|uninstall|admin|version> [flags]")
 }
 
 func runServe(args []string) error {
@@ -85,21 +89,14 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	setupToken, generated, err := resolveSetupToken(cfg.SetupToken)
-	if err != nil {
-		return err
-	}
-	if generated {
-		log.Printf("setup token: %s", setupToken)
-	}
 	store, err := sqlite.Open(cfg.DatabasePath)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 
-	setupSvc := setup.NewService(store, setupToken)
-	if err := seedDevelopmentAdmin(setupSvc, cfg, setupToken); err != nil {
+	setupSvc := setup.NewService(store)
+	if err := seedDevelopmentAdmin(setupSvc, cfg); err != nil {
 		return err
 	}
 	authSvc := auth.NewService(store)
@@ -225,7 +222,7 @@ func backupDatabase(cfg config.Config, output string) error {
 	return backup.Snapshot(ctx, db, output)
 }
 
-func seedDevelopmentAdmin(setupSvc *setup.Service, cfg config.Config, setupToken string) error {
+func seedDevelopmentAdmin(setupSvc *setup.Service, cfg config.Config) error {
 	if os.Getenv("HANABI_DEV_SEED") != "true" {
 		return nil
 	}
@@ -240,7 +237,6 @@ func seedDevelopmentAdmin(setupSvc *setup.Service, cfg config.Config, setupToken
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_, err := setupSvc.Setup(ctx, setup.Request{
-		Token:             setupToken,
 		WorkspaceName:     "Hanabi Dev",
 		Username:          username,
 		Password:          password,
@@ -311,17 +307,6 @@ func loadSessionSecret(cfg config.Config) ([]byte, error) {
 		return nil, fmt.Errorf("write session key: %w", err)
 	}
 	return key, nil
-}
-
-func resolveSetupToken(configured string) (string, bool, error) {
-	if configured != "" {
-		return configured, false, nil
-	}
-	buf := make([]byte, 24)
-	if _, err := rand.Read(buf); err != nil {
-		return "", false, err
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), true, nil
 }
 
 func extractFlag(args []string, name string) (string, []string, error) {

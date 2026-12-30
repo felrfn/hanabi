@@ -42,7 +42,7 @@ The development container seeds an initial admin when the database is empty:
 
 The seeded admin is only created when `HANABI_DEV_SEED=true`. Production images do not seed an admin and require `/setup`.
 
-For local runs without the development container, `/setup` remains the way to create the first admin. The setup token is printed in the server log unless `HANABI_SETUP_TOKEN` is set.
+For local runs without the development container, `/setup` remains the way to create the first admin. Setup is available only until the first workspace and admin exist; expose the instance only to trusted networks until setup is complete.
 
 ## Development container
 
@@ -52,7 +52,7 @@ Development uses container `hanabi-dev` and separate volumes. It never uses the 
 make dev
 ```
 
-The default development setup token is `hanabi-dev-setup-token` unless `HANABI_DEV_SETUP_TOKEN` overrides it.
+The default development setup creates the seeded admin automatically. After resetting development data, restart the container to seed the admin again or complete `/setup` manually.
 
 ## Validation
 
@@ -68,11 +68,22 @@ make test
 ```text
 hanabi backup --output <file>
 hanabi restore --input <file>
+hanabi reset --dry-run
+hanabi uninstall --dry-run
 hanabi migrate
 hanabi admin reset-password --username <name>
 ```
 
-`hanabi restore` refuses to run while `hanabi serve` is active. `hanabi admin reset-password` prompts for the new password without a command-line password flag. If `--username` is omitted, the first admin is selected. Stop `hanabi serve` before resetting the password because the database is locked while the server is running.
+`hanabi restore`, `hanabi reset`, and `hanabi uninstall` refuse to run while `hanabi serve` is active. Reset removes the database, media, credential key, session key, and plugin data while keeping the config file. Uninstall also removes the managed config file. See [Reset and uninstall](operations/reset-uninstall.md).
+
+`hanabi admin reset-password` prompts for the new password without a command-line password flag. If `--username` is omitted, the first admin is selected. Stop `hanabi serve` before resetting the password because the database is locked while the server is running.
+
+Development container reset and uninstall:
+
+```text
+docker compose -f docker/dev/compose.yaml down -v
+make dev
+```
 
 ## Configuration
 

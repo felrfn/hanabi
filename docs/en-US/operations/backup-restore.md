@@ -57,3 +57,5 @@ If the application cannot start, stop the container or process, replace the SQLi
 - Restoring a database without matching media leaves records pointing to missing files.
 
 Keep media, the database, and the master key outside folders synchronized by OneDrive, Dropbox, Google Drive, or iCloud Drive.
+
+To erase all managed data instead of restoring it, see [Reset and uninstall](reset-uninstall.md).

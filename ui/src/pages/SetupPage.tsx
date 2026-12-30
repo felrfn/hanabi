@@ -36,7 +36,6 @@ export function SetupPage() {
     queryFn: () => apiFetch<SetupStatus>("/api/v1/setup/status"),
   });
   const [form, setForm] = useState({
-    token: "",
     workspace_name: "",
     username: "",
     password: "",
@@ -87,7 +86,6 @@ export function SetupPage() {
       return;
     }
     mutation.mutate({
-      token: form.token,
       workspace_name: form.workspace_name,
       username: form.username,
       password: form.password,
@@ -162,19 +160,6 @@ export function SetupPage() {
           </Alert>
         )}
         <Form onSubmit={submit}>
-          <Form.Group className="mb-3" controlId="setup-token">
-            <Form.Label>
-              {intl.formatMessage({ id: "setup.token" })}
-              <RequiredMark />
-            </Form.Label>
-            <Form.Control
-              value={form.token}
-              onChange={(event) => update("token", event.target.value)}
-              autoComplete="off"
-              required
-            />
-            <Form.Text>{intl.formatMessage({ id: "setup.tokenHelp" })}</Form.Text>
-          </Form.Group>
           <div className="hb-form-grid">
             <Form.Group controlId="setup-workspace">
               <Form.Label>

@@ -4,7 +4,6 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
 
-  await page.locator("#setup-token").fill("e2e-setup-token");
   await page.locator("#setup-workspace").fill("E2E Workspace");
   await page.locator("#setup-username").fill("admin");
   await page.locator("#setup-password").fill("password123");

@@ -51,7 +51,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	setupSvc := setup.NewService(store, "setup-secret")
+	setupSvc := setup.NewService(store)
 	authSvc := auth.NewService(store)
 	sessions := auth.NewSessionManager(bytes.Repeat([]byte("s"), 32), false)
 	vault := credentials.NewVault(cfg.CredentialKeyFile)
@@ -89,14 +89,8 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("setup status: %d %v", status, body)
 	}
 
-	status, _, _ = doJSON("POST", "/api/v1/setup", map[string]any{
-		"token": "wrong", "workspace_name": "WS", "username": "admin", "password": "password123",
-	}, "")
-	if status != http.StatusForbidden {
-		t.Fatalf("invalid token status = %d", status)
-	}
 	status, body, _ = doJSON("POST", "/api/v1/setup", map[string]any{
-		"token": "setup-secret", "workspace_name": "WS", "username": "admin", "password": "password123",
+		"workspace_name": "WS", "username": "admin", "password": "password123",
 		"media_root": cfg.MediaRoot, "credential_key_file": cfg.CredentialKeyFile,
 	}, "")
 	if status != http.StatusCreated {
@@ -110,7 +104,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("key file permission: %v %v", info, err)
 	}
 	status, _, _ = doJSON("POST", "/api/v1/setup", map[string]any{
-		"token": "setup-secret", "workspace_name": "WS", "username": "admin2", "password": "password123",
+		"workspace_name": "WS", "username": "admin2", "password": "password123",
 	}, "")
 	if status != http.StatusConflict {
 		t.Fatalf("second setup status = %d", status)

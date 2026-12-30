@@ -57,8 +57,6 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, result)
 	case errors.Is(err, setup.ErrAlreadySetup):
 		writeError(w, http.StatusConflict, "setup_completed", "setup already completed")
-	case errors.Is(err, setup.ErrInvalidToken):
-		writeError(w, http.StatusForbidden, "invalid_setup_token", "invalid setup token")
 	default:
 		writeError(w, http.StatusBadRequest, "setup_invalid", err.Error())
 	}
