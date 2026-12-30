@@ -116,6 +116,20 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("second setup status = %d", status)
 	}
 
+	badCookieReq, _ := http.NewRequest("GET", server.URL+"/api/v1/auth/session", nil)
+	badCookieReq.Header.Set("Cookie", "hanabi_session=invalid-cookie-value")
+	badCookieResp, err := http.DefaultClient.Do(badCookieReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var badCookieBody map[string]any
+	_ = json.NewDecoder(badCookieResp.Body).Decode(&badCookieBody)
+	_ = badCookieResp.Body.Close()
+	if badCookieResp.StatusCode != 200 || badCookieBody["authenticated"] != false ||
+		len(badCookieResp.Cookies()) == 0 || badCookieResp.Cookies()[0].Name != "hanabi_session" {
+		t.Fatalf("invalid session cookie recovery: %d %v cookies=%v", badCookieResp.StatusCode, badCookieBody, badCookieResp.Cookies())
+	}
+
 	status, body, _ = doJSON("GET", "/api/v1/auth/session", nil, "")
 	if status != 200 || body["authenticated"] != false {
 		t.Fatalf("initial session: %d %v", status, body)

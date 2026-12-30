@@ -44,11 +44,18 @@ func NewSessionManager(secret []byte, secure bool) *SessionManager {
 	return &SessionManager{store: store, secure: secure}
 }
 
-func (m *SessionManager) Current(r *http.Request) (Session, bool, error) {
-	sess, err := m.store.Get(r, sessionName)
+func (m *SessionManager) load(r *http.Request) *sessions.Session {
+	sess, err := m.store.New(r, sessionName)
 	if err != nil {
-		return Session{}, false, nil
+		// Treat malformed or stale cookies as an empty session. Saving writes a fresh cookie.
+		sess.Values = make(map[any]any)
+		sess.IsNew = true
 	}
+	return sess
+}
+
+func (m *SessionManager) Current(r *http.Request) (Session, bool, error) {
+	sess := m.load(r)
 	adminID, _ := sess.Values[adminKey].(string)
 	username, _ := sess.Values[userKey].(string)
 	csrf, _ := sess.Values[csrfKey].(string)
@@ -59,10 +66,7 @@ func (m *SessionManager) Current(r *http.Request) (Session, bool, error) {
 }
 
 func (m *SessionManager) EnsureCSRF(w http.ResponseWriter, r *http.Request) (string, error) {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return "", err
-	}
+	sess := m.load(r)
 	if csrf, _ := sess.Values[csrfKey].(string); csrf != "" {
 		return csrf, nil
 	}
@@ -78,10 +82,7 @@ func (m *SessionManager) EnsureCSRF(w http.ResponseWriter, r *http.Request) (str
 }
 
 func (m *SessionManager) Login(w http.ResponseWriter, r *http.Request, adminID, username string) (string, error) {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return "", err
-	}
+	sess := m.load(r)
 	token, err := randomToken()
 	if err != nil {
 		return "", err
@@ -105,10 +106,7 @@ func (m *SessionManager) Login(w http.ResponseWriter, r *http.Request, adminID, 
 }
 
 func (m *SessionManager) CredentialStatus(r *http.Request) (bool, int64) {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return false, 0
-	}
+	sess := m.load(r)
 	until := sessionInt64(sess.Values[credKey])
 	if until <= time.Now().Unix() {
 		return false, 0
@@ -117,10 +115,7 @@ func (m *SessionManager) CredentialStatus(r *http.Request) (bool, int64) {
 }
 
 func (m *SessionManager) UnlockCredentials(w http.ResponseWriter, r *http.Request) (int64, error) {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return 0, err
-	}
+	sess := m.load(r)
 	if adminID, _ := sess.Values[adminKey].(string); adminID == "" {
 		return 0, errors.New("not authenticated")
 	}
@@ -133,10 +128,7 @@ func (m *SessionManager) UnlockCredentials(w http.ResponseWriter, r *http.Reques
 }
 
 func (m *SessionManager) RefreshCredentialAccess(w http.ResponseWriter, r *http.Request) (int64, bool, error) {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return 0, false, nil
-	}
+	sess := m.load(r)
 	until := sessionInt64(sess.Values[credKey])
 	if until <= time.Now().Unix() {
 		return 0, false, nil
@@ -150,10 +142,7 @@ func (m *SessionManager) RefreshCredentialAccess(w http.ResponseWriter, r *http.
 }
 
 func (m *SessionManager) LockCredentials(w http.ResponseWriter, r *http.Request) error {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return nil
-	}
+	sess := m.load(r)
 	delete(sess.Values, credKey)
 	return sess.Save(r, w)
 }
@@ -170,19 +159,13 @@ func sessionInt64(value any) int64 {
 }
 
 func (m *SessionManager) UpdateUsername(w http.ResponseWriter, r *http.Request, username string) error {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return err
-	}
+	sess := m.load(r)
 	sess.Values[userKey] = username
 	return sess.Save(r, w)
 }
 
 func (m *SessionManager) Logout(w http.ResponseWriter, r *http.Request) error {
-	sess, err := m.store.Get(r, sessionName)
-	if err != nil {
-		return nil
-	}
+	sess := m.load(r)
 	sess.Options = &sessions.Options{
 		Path:     "/",
 		MaxAge:   -1,
