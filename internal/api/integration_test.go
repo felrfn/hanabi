@@ -24,6 +24,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/content"
 	"github.com/felrfn/hanabi/pkg/credentials"
 	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/moderation"
 	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
@@ -54,7 +55,7 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	authSvc := auth.NewService(store)
 	sessions := auth.NewSessionManager(bytes.Repeat([]byte("s"), 32), false)
 	vault := credentials.NewVault(cfg.CredentialKeyFile)
-	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), publishing.NewService(store), update.NewService(store, ""), vault, sessions, web.New(), "test").Router())
+	server := httptest.NewServer(api.NewServer(cfg, store, setupSvc, authSvc, accounts.NewService(store, vault), content.NewService(store), media.NewService(store), moderation.NewService(store), publishing.NewService(store), update.NewService(store, ""), vault, sessions, web.New(), "test").Router())
 	defer server.Close()
 
 	jar, _ := cookiejar.New(nil)
@@ -182,8 +183,36 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 		t.Fatalf("password not encrypted correctly: %q", passwordCipher)
 	}
 
+	status, body, _ = doJSON("GET", "/api/v1/moderation/categories", nil, "")
+	if status != http.StatusOK || len(body["categories"].([]any)) < 8 {
+		t.Fatalf("moderation categories: %d %v", status, body)
+	}
+	moderationReasonID := body["categories"].([]any)[0].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("POST", "/api/v1/moderation/categories", map[string]any{"name": "custom reason"}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create moderation category: %d %v", status, body)
+	}
+	customReasonID := body["category"].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("PATCH", "/api/v1/moderation/categories/"+customReasonID, map[string]any{
+		"name": "custom reason renamed", "archived": true,
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("update moderation category: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/categories", nil, "")
+	foundArchivedReason := false
+	for _, raw := range body["categories"].([]any) {
+		category := raw.(map[string]any)
+		if category["id"] == customReasonID && category["name"] == "custom reason renamed" && category["archived"] == true {
+			foundArchivedReason = true
+		}
+	}
+	if !foundArchivedReason {
+		t.Fatalf("archived moderation category missing: %v", body)
+	}
 	status, body, _ = doJSON("PATCH", "/api/v1/social-accounts/"+accountID, map[string]any{
 		"handle": "@main", "display_name": "Main", "platform_status": "restricted",
+		"moderation_reason_category_id": moderationReasonID, "moderation_notes": "review",
 		"upload_interval_unit": "days", "upload_interval_value": 3, "category_ids": []string{categoryID},
 	}, csrf)
 	if status != 200 {
@@ -521,6 +550,153 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	status, body, _ = doJSON("GET", "/api/v1/history/activity", nil, "")
 	if status != 200 || len(body["items"].([]any)) == 0 {
 		t.Fatalf("activity history: %d %v", status, body)
+	}
+
+	// Moderation and replacement workflow.
+	mediaItemID := record["snapshot_media"].([]any)[0].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("PATCH", "/api/v1/social-accounts/"+accountID, map[string]any{
+		"platform_status": "active",
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("activate account: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/moderation/cases", map[string]any{
+		"case_type": "post_takedown", "distribution_id": firstDistID,
+		"reason_category_id": moderationReasonID, "notes": "media takedown",
+		"targets": []map[string]any{{"target_type": "media", "entity_id": mediaItemID}},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create moderation case: %d %v", status, body)
+	}
+	moderationCase := body["case"].(map[string]any)
+	moderationCaseID := moderationCase["id"].(string)
+	if moderationCase["status"] != "open" || len(moderationCase["targets"].([]any)) != 1 {
+		t.Fatalf("moderation case detail: %v", moderationCase)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/distributions/"+firstDistID, nil, "")
+	if status != 200 || len(body["moderation"].(map[string]any)["open_cases"].([]any)) != 1 {
+		t.Fatalf("distribution moderation: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/replacements/preview?case_id="+moderationCaseID+"&distribution_id="+firstDistID, nil, "")
+	if status != 200 {
+		t.Fatalf("replacement preview: %d %v", status, body)
+	}
+	preview := body["preview"].(map[string]any)
+	if preview["clean_caption"] != "variant custom" || len(preview["clean_media"].([]any)) != 0 || len(preview["comments"].([]any)) != 1 {
+		t.Fatalf("replacement preview payload: %v", preview)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/moderation/cases/"+moderationCaseID+"/replacements", map[string]any{
+		"source_distribution_id": firstDistID, "social_account_id": accountID,
+		"caption": "Replacement caption", "media_ids": []string{},
+		"planned_date": "2027-02-01", "queue": true,
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create replacement: %d %v", status, body)
+	}
+	replacement := body["distribution"].(map[string]any)
+	replacementID := replacement["id"].(string)
+	if replacement["replaces_distribution_id"] != firstDistID || replacement["status"] != "queued" || replacement["caption_override"] != "Replacement caption" || replacement["media_overridden"] != true {
+		t.Fatalf("replacement distribution: %v", replacement)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/distributions/"+replacementID, nil, "")
+	if status != 200 || len(body["comments"].([]any)) != 1 {
+		t.Fatalf("replacement detail: %d %v", status, body)
+	}
+	replacementComment := body["comments"].([]any)[0].(map[string]any)
+	if replacementComment["status"] != "pending" || replacementComment["id"] == commentID || len(replacementComment["links"].([]any)) != 1 {
+		t.Fatalf("replacement comment copy: %v", replacementComment)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases/"+moderationCaseID, nil, "")
+	if status != 200 || len(body["case"].(map[string]any)["replacements"].([]any)) != 1 {
+		t.Fatalf("case replacements: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/distributions/"+replacementID+"/publish", map[string]any{
+		"url": "https://social.example/replacement",
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("publish replacement: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases/"+moderationCaseID, nil, "")
+	if status != 200 || body["case"].(map[string]any)["status"] != "resolved" {
+		t.Fatalf("case auto resolve distribution: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/distributions/"+firstDistID, nil, "")
+	originalRecord := body["publication_record"].(map[string]any)
+	if status != 200 || body["distribution"].(map[string]any)["status"] != "published" || originalRecord["url"] != "https://social.example/post/1" {
+		t.Fatalf("original publication preserved: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("POST", "/api/v1/moderation/cases", map[string]any{
+		"case_type": "comment_deleted", "distribution_id": firstDistID,
+		"reason_category_id": moderationReasonID, "notes": "comment removed",
+		"targets": []map[string]any{{"target_type": "comment", "entity_id": commentID}},
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create comment moderation case: %d %v", status, body)
+	}
+	commentCaseID := body["case"].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases/"+commentCaseID+"/comment-replacement-preview?comment_id="+commentID, nil, "")
+	if status != 200 || body["preview"].(map[string]any)["targeted"] != true {
+		t.Fatalf("comment replacement preview: %d %v", status, body)
+	}
+	status, body, _ = doJSON("POST", "/api/v1/distributions/"+firstDistID+"/comments", map[string]any{
+		"body": "Replacement comment", "link_ids": []string{linkID}, "replaces_comment_id": commentID,
+	}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create replacement comment: %d %v", status, body)
+	}
+	replacementCommentID := body["comment"].(map[string]any)["id"].(string)
+	if body["comment"].(map[string]any)["replaces_comment_id"] != commentID {
+		t.Fatalf("replacement comment relation: %v", body["comment"])
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases/"+commentCaseID, nil, "")
+	if status != 200 || body["case"].(map[string]any)["status"] != "open" {
+		t.Fatalf("comment case should remain open before done: %d %v", status, body)
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/comments/"+replacementCommentID, map[string]any{"status": "done"}, csrf)
+	if status != 200 {
+		t.Fatalf("mark replacement comment done: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases/"+commentCaseID, nil, "")
+	if status != 200 || body["case"].(map[string]any)["status"] != "resolved" {
+		t.Fatalf("comment case auto resolve: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("PATCH", "/api/v1/social-accounts/"+accountID, map[string]any{
+		"platform_status": "banned",
+	}, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("banned without moderation details: %d %v", status, body)
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/social-accounts/"+accountID, map[string]any{
+		"platform_status": "banned", "moderation_reason_category_id": moderationReasonID,
+		"moderation_notes": "account banned by platform",
+	}, csrf)
+	if status != 200 {
+		t.Fatalf("ban account with moderation details: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases?case_type=account_banned&account_id="+accountID, nil, "")
+	if status != 200 || len(body["cases"].([]any)) != 1 {
+		t.Fatalf("account banned case: %d %v", status, body)
+	}
+	bannedCase := body["cases"].([]any)[0].(map[string]any)
+	if len(bannedCase["targets"].([]any)) != 1 || len(bannedCase["affected_distributions"].([]any)) < 2 {
+		t.Fatalf("account banned affected distributions: %v", bannedCase)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/distributions/"+firstDistID, nil, "")
+	if status != 200 || len(body["moderation"].(map[string]any)["open_cases"].([]any)) < 1 {
+		t.Fatalf("distribution affected by banned account: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/moderation/cases?case_type=account_restricted&account_id="+accountID, nil, "")
+	if status != 200 || len(body["cases"].([]any)) != 1 {
+		t.Fatalf("restricted account case: %d %v", status, body)
+	}
+	restrictedCaseID := body["cases"].([]any)[0].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("POST", "/api/v1/moderation/cases/"+restrictedCaseID+"/distributions", map[string]any{
+		"distribution_id": firstDistID,
+	}, csrf)
+	if status != 200 || len(body["case"].(map[string]any)["affected_distributions"].([]any)) != 1 {
+		t.Fatalf("link restricted case distribution: %d %v", status, body)
 	}
 
 	normalized := strings.ToUpper(strings.ReplaceAll(firstDistCode, "-", ""))

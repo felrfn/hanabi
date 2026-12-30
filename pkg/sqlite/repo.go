@@ -55,6 +55,9 @@ func (s *Store) CreateInitial(ctx context.Context, rec SetupRecord, now time.Tim
 		rec.WorkspaceID, rec.MediaRoot, ts, ts); err != nil {
 		return err
 	}
+	if err := seedModerationReasonsTx(ctx, tx, rec.WorkspaceID, ts); err != nil {
+		return err
+	}
 	if err := logActivityTx(ctx, tx, rec.WorkspaceID, rec.Username, "setup.completed", "workspace", rec.WorkspaceID, nil, ts); err != nil {
 		return err
 	}

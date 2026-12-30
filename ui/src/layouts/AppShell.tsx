@@ -61,9 +61,11 @@ export function AppShell() {
     ? "nav.accounts"
     : location.pathname.startsWith("/content")
       ? "nav.content"
-      : location.pathname.startsWith("/distributions")
-        ? "distribution.title"
-        : (titleByPath[location.pathname] ?? "nav.dashboard");
+      : location.pathname.startsWith("/moderation")
+        ? "nav.moderation"
+        : location.pathname.startsWith("/distributions")
+          ? "distribution.title"
+          : (titleByPath[location.pathname] ?? "nav.dashboard");
 
   return (
     <div className="hb-shell">

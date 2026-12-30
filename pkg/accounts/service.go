@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -65,13 +66,15 @@ type ProfileInput struct {
 }
 
 type SocialAccountInput struct {
-	Handle              *string  `json:"handle"`
-	DisplayName         *string  `json:"display_name"`
-	PlatformStatus      *string  `json:"platform_status"`
-	Archived            *bool    `json:"archived"`
-	UploadIntervalUnit  *string  `json:"upload_interval_unit"`
-	UploadIntervalValue *int     `json:"upload_interval_value"`
-	CategoryIDs         []string `json:"category_ids"`
+	Handle                     *string  `json:"handle"`
+	DisplayName                *string  `json:"display_name"`
+	PlatformStatus             *string  `json:"platform_status"`
+	Archived                   *bool    `json:"archived"`
+	UploadIntervalUnit         *string  `json:"upload_interval_unit"`
+	UploadIntervalValue        *int     `json:"upload_interval_value"`
+	CategoryIDs                []string `json:"category_ids"`
+	ModerationReasonCategoryID string   `json:"moderation_reason_category_id"`
+	ModerationNotes            string   `json:"moderation_notes"`
 }
 
 type OverrideInput struct {
@@ -310,12 +313,84 @@ func (s *Service) UpdateSocialAccount(ctx context.Context, workspaceID, actor, a
 	if categoryIDs == nil {
 		categoryIDs = categoriesIDs(record, s, ctx)
 	}
-	if err := s.store.UpdateSocialAccount(ctx, workspaceID, accountID, handle, displayName, status, archived, unit, value, categoryIDs, time.Now()); err != nil {
-		return models.AccountProfile{}, err
+	now := time.Now()
+	var moderation *sqlite.ModerationCaseRecord
+	moderatedCaseID := ""
+	if status != record.PlatformStatus && (status == "banned" || status == "restricted") {
+		reasonID := strings.TrimSpace(input.ModerationReasonCategoryID)
+		notes := strings.TrimSpace(input.ModerationNotes)
+		if reasonID == "" {
+			return models.AccountProfile{}, invalid("moderation_reason_required", "moderation_reason_category_id", "moderation reason category is required")
+		}
+		if notes == "" {
+			return models.AccountProfile{}, invalid("moderation_notes_required", "moderation_notes", "moderation notes are required")
+		}
+		category, err := s.store.GetModerationCategory(ctx, workspaceID, reasonID)
+		if err != nil {
+			if errors.Is(err, sqlite.ErrNotFound) {
+				return models.AccountProfile{}, invalid("invalid_moderation_reason", "moderation_reason_category_id", "moderation reason category not found")
+			}
+			return models.AccountProfile{}, err
+		}
+		if category.Archived {
+			return models.AccountProfile{}, invalid("invalid_moderation_reason", "moderation_reason_category_id", "moderation reason category is archived")
+		}
+		caseType := "account_restricted"
+		if status == "banned" {
+			caseType = "account_banned"
+		}
+		profileName := ""
+		if profile, err := s.store.GetProfile(ctx, workspaceID, record.ProfileID); err == nil {
+			profileName = profile.Name
+		}
+		snapshot, err := json.Marshal(map[string]any{
+			"account_id":      accountID,
+			"profile_id":      record.ProfileID,
+			"profile_name":    profileName,
+			"platform":        record.Platform,
+			"handle":          handle,
+			"display_name":    displayName,
+			"platform_status": status,
+		})
+		if err != nil {
+			return models.AccountProfile{}, err
+		}
+		moderatedCaseID = uuid.NewString()
+		moderation = &sqlite.ModerationCaseRecord{
+			ID:               moderatedCaseID,
+			WorkspaceID:      workspaceID,
+			CaseType:         caseType,
+			Status:           "open",
+			ReasonCategoryID: reasonID,
+			Notes:            notes,
+			DetectedAt:       now.UTC().Format(time.RFC3339),
+			SocialAccountID:  accountID,
+			Targets: []sqlite.ModerationTargetRecord{{
+				ID:           uuid.NewString(),
+				TargetType:   "account",
+				EntityID:     accountID,
+				SnapshotJSON: string(snapshot),
+			}},
+			CreatedAt: now,
+		}
+	}
+	var updateErr error
+	if moderation != nil {
+		updateErr = s.store.UpdateSocialAccountWithModeration(ctx, workspaceID, accountID, handle, displayName, status, archived, unit, value, categoryIDs, moderation, now)
+	} else {
+		updateErr = s.store.UpdateSocialAccount(ctx, workspaceID, accountID, handle, displayName, status, archived, unit, value, categoryIDs, now)
+	}
+	if updateErr != nil {
+		return models.AccountProfile{}, updateErr
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "social_account.updated", "social_account", accountID, map[string]any{
 		"platform_status": status, "archived": archived, "interval_unit": unit, "interval_value": value,
 	})
+	if moderation != nil {
+		_ = s.store.LogActivity(ctx, workspaceID, actor, "moderation_case.created", "moderation_case", moderatedCaseID, map[string]any{
+			"case_type": moderation.CaseType, "social_account_id": accountID,
+		})
+	}
 	return s.store.GetProfile(ctx, workspaceID, record.ProfileID)
 }
 

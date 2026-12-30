@@ -4,6 +4,8 @@ import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link, useParams } from "react-router-dom";
 import { MediaUploader } from "src/components/MediaUploader/MediaUploader";
+import { CommentReplacementModal } from "src/components/Moderation/CommentReplacementModal";
+import { ReportIssueModal } from "src/components/Moderation/ReportIssueModal";
 import { CopyButton } from "src/components/Shared/CopyButton";
 import { MediaPreview } from "src/components/Shared/MediaPreview";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
@@ -23,6 +25,11 @@ export function DistributionDetailPage() {
   const [error, setError] = useState("");
   const [commentModal, setCommentModal] = useState<{ comment: Comment | null } | null>(null);
   const [publishModal, setPublishModal] = useState(false);
+  const [reportModal, setReportModal] = useState(false);
+  const [commentReplacement, setCommentReplacement] = useState<{
+    caseID: string;
+    commentID: string;
+  } | null>(null);
 
   const detail = useQuery({
     queryKey: ["distribution", distributionId],
@@ -91,13 +98,23 @@ export function DistributionDetailPage() {
   if (detail.isError || !detail.data) {
     return <Alert variant="danger">{intl.formatMessage({ id: "error.generic" })}</Alert>;
   }
-  const { distribution, comments, publication_record } = detail.data;
+  const { distribution, comments, publication_record, moderation } = detail.data;
   const contentItem = content.data?.content;
   const variant = contentItem?.variants.find((item) => item.id === distribution.variant_id);
   const caption = distribution.caption_override ?? variant?.caption ?? "";
   const effectiveMedia = distribution.media_overridden
     ? (distribution.media ?? [])
     : (variant?.media ?? []);
+  const moderationCaseForComment = (comment: Comment) => {
+    const usageIDs = new Set(comment.links.map((usage) => usage.id));
+    return moderation.open_cases.find((item) =>
+      item.targets.some(
+        (target) =>
+          (target.target_type === "comment" && target.entity_id === comment.id) ||
+          (target.target_type === "link_usage" && usageIDs.has(target.entity_id)),
+      ),
+    );
+  };
 
   const moveComment = (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -123,6 +140,11 @@ export function DistributionDetailPage() {
           <Link className="btn btn-secondary" to={`/content/${distribution.content_id}`}>
             {intl.formatMessage({ id: "distribution.back" })}
           </Link>
+          {distribution.status === "published" && (
+            <Button variant="secondary" onClick={() => setReportModal(true)}>
+              {intl.formatMessage({ id: "moderation.reportIssue" })}
+            </Button>
+          )}
           {!publication_record && (
             <Button onClick={() => setPublishModal(true)}>
               {intl.formatMessage({ id: "distribution.publish" })}
@@ -135,6 +157,72 @@ export function DistributionDetailPage() {
         <Alert variant="danger" dismissible onClose={() => setError("")}>
           {error}
         </Alert>
+      )}
+
+      {moderation.open_cases.length > 0 && (
+        <section className="hb-card hb-moderation-banner">
+          <h3>{intl.formatMessage({ id: "moderation.banner.title" })}</h3>
+          {moderation.open_cases.map((item) => (
+            <div key={item.id} className="hb-moderation-banner__case">
+              <div>
+                <strong>
+                  {intl.formatMessage({ id: `moderation.caseType.${item.case_type}` })}
+                </strong>{" "}
+                · {item.reason_name}
+                <div className="hb-muted">
+                  {Array.from(
+                    new Set(
+                      item.targets.map((target) =>
+                        intl.formatMessage({ id: `moderation.target.${target.target_type}` }),
+                      ),
+                    ),
+                  ).join(", ")}
+                </div>
+              </div>
+              <div className="hb-actions">
+                <Link className="btn btn-sm btn-secondary" to={`/moderation/${item.id}`}>
+                  {intl.formatMessage({ id: "moderation.detail.title" })}
+                </Link>
+                <Link
+                  className="btn btn-sm btn-primary"
+                  to={`/moderation/cases/${item.id}/replacement?distribution=${distribution.id}`}
+                >
+                  {intl.formatMessage({ id: "moderation.detail.createReplacement" })}
+                </Link>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {distribution.replaces_distribution_id && (
+        <p className="hb-muted">
+          {intl.formatMessage({ id: "moderation.sourceIsReplacement" })}:{" "}
+          <Link to={`/distributions/${distribution.replaces_distribution_id}`}>
+            {distribution.replaces_distribution_id}
+          </Link>
+        </p>
+      )}
+
+      {moderation.replacements.length > 0 && (
+        <section className="hb-card">
+          <h3>{intl.formatMessage({ id: "moderation.detail.replacements" })}</h3>
+          <div className="hb-list">
+            {moderation.replacements.map((replacement) => (
+              <Link
+                key={replacement.id}
+                to={`/distributions/${replacement.id}`}
+                className="hb-list__row hb-list__link"
+              >
+                <span>
+                  {replacement.platform} ·{" "}
+                  {replacement.account_handle || replacement.account_name || replacement.id}
+                </span>
+                <span className="hb-badge hb-badge--muted">{replacement.status}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
 
       <section className="hb-card">
@@ -190,108 +278,141 @@ export function DistributionDetailPage() {
         {comments.length === 0 ? (
           <p className="hb-muted">{intl.formatMessage({ id: "distribution.noComments" })}</p>
         ) : (
-          comments.map((comment, index) => (
-            <article key={comment.id} className="hb-comment-card">
-              <div className="hb-card__title-row">
-                <div className="hb-actions">
-                  <span
-                    className={`hb-badge hb-badge--${comment.status === "done" ? "active" : "muted"}`}
+          comments.map((comment, index) => {
+            const affected = moderation.affected_comment_ids.includes(comment.id);
+            const affectedCase = affected ? moderationCaseForComment(comment) : undefined;
+            return (
+              <article key={comment.id} className="hb-comment-card">
+                <div className="hb-card__title-row">
+                  <div className="hb-actions">
+                    <span
+                      className={`hb-badge hb-badge--${comment.status === "done" ? "active" : "muted"}`}
+                    >
+                      {intl.formatMessage({
+                        id:
+                          comment.status === "done"
+                            ? "distribution.status.done"
+                            : "distribution.status.pending",
+                      })}
+                    </span>
+                    {affected && (
+                      <span className="hb-badge hb-badge--danger">
+                        {intl.formatMessage({ id: "moderation.badge.deleted" })}
+                      </span>
+                    )}
+                    <span className="hb-muted">#{comment.position}</span>
+                  </div>
+                  <div className="hb-actions">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={index === 0 || reorder.isPending}
+                      aria-label={intl.formatMessage({ id: "queue.moveUp" })}
+                      onClick={() => moveComment(index, -1)}
+                    >
+                      ↑
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={index === comments.length - 1 || reorder.isPending}
+                      aria-label={intl.formatMessage({ id: "queue.moveDown" })}
+                      onClick={() => moveComment(index, 1)}
+                    >
+                      ↓
+                    </Button>
+                  </div>
+                </div>
+                <p className="hb-pre-line">{comment.body || "—"}</p>
+                {comment.media.length > 0 && (
+                  <div className="hb-media-gallery">
+                    {comment.media.map((item) => (
+                      <MediaPreview
+                        key={item.id}
+                        src={item.media.url}
+                        mimeType={item.media.mime_type}
+                        name={item.media.original_name}
+                      />
+                    ))}
+                  </div>
+                )}
+                {comment.links.length > 0 && (
+                  <div className="hb-comment-links">
+                    {comment.links.map((usage) => (
+                      <div key={usage.id} className="hb-link-usage-row">
+                        <a href={usage.url} target="_blank" rel="noopener noreferrer">
+                          {usage.name}
+                        </a>
+                        {moderation.affected_link_usage_ids.includes(usage.id) && (
+                          <span className="hb-badge hb-badge--danger">
+                            {intl.formatMessage({ id: "moderation.badge.deleted" })}
+                          </span>
+                        )}
+                        <Form.Select
+                          size="sm"
+                          value={usage.status}
+                          aria-label={intl.formatMessage({ id: "distribution.commentLinks" })}
+                          onChange={(event) =>
+                            updateLinkUsage.mutate({ id: usage.id, status: event.target.value })
+                          }
+                        >
+                          {["planned", "posted", "missing", "failed_verification"].map((status) => (
+                            <option key={status} value={status}>
+                              {intl.formatMessage({ id: `distribution.linkStatus.${status}` })}
+                            </option>
+                          ))}
+                        </Form.Select>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="hb-actions hb-actions--wrap">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setCommentModal({ comment })}
+                  >
+                    {intl.formatMessage({ id: "common.edit" })}
+                  </Button>
+                  {affectedCase && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setCommentReplacement({ caseID: affectedCase.id, commentID: comment.id })
+                      }
+                    >
+                      {intl.formatMessage({ id: "moderation.detail.addReplacementComment" })}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      updateComment.mutate({
+                        id: comment.id,
+                        status: comment.status === "done" ? "pending" : "done",
+                      })
+                    }
                   >
                     {intl.formatMessage({
                       id:
                         comment.status === "done"
-                          ? "distribution.status.done"
-                          : "distribution.status.pending",
+                          ? "distribution.markPending"
+                          : "distribution.markDone",
                     })}
-                  </span>
-                  <span className="hb-muted">#{comment.position}</span>
-                </div>
-                <div className="hb-actions">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={index === 0 || reorder.isPending}
-                    aria-label={intl.formatMessage({ id: "queue.moveUp" })}
-                    onClick={() => moveComment(index, -1)}
-                  >
-                    ↑
                   </Button>
                   <Button
                     size="sm"
-                    variant="secondary"
-                    disabled={index === comments.length - 1 || reorder.isPending}
-                    aria-label={intl.formatMessage({ id: "queue.moveDown" })}
-                    onClick={() => moveComment(index, 1)}
+                    variant="danger"
+                    onClick={() => deleteComment.mutate(comment.id)}
                   >
-                    ↓
+                    {intl.formatMessage({ id: "common.delete" })}
                   </Button>
                 </div>
-              </div>
-              <p className="hb-pre-line">{comment.body || "—"}</p>
-              {comment.media.length > 0 && (
-                <div className="hb-media-gallery">
-                  {comment.media.map((item) => (
-                    <MediaPreview
-                      key={item.id}
-                      src={item.media.url}
-                      mimeType={item.media.mime_type}
-                      name={item.media.original_name}
-                    />
-                  ))}
-                </div>
-              )}
-              {comment.links.length > 0 && (
-                <div className="hb-comment-links">
-                  {comment.links.map((usage) => (
-                    <div key={usage.id} className="hb-link-usage-row">
-                      <a href={usage.url} target="_blank" rel="noopener noreferrer">
-                        {usage.name}
-                      </a>
-                      <Form.Select
-                        size="sm"
-                        value={usage.status}
-                        aria-label={intl.formatMessage({ id: "distribution.commentLinks" })}
-                        onChange={(event) =>
-                          updateLinkUsage.mutate({ id: usage.id, status: event.target.value })
-                        }
-                      >
-                        {["planned", "posted", "missing", "failed_verification"].map((status) => (
-                          <option key={status} value={status}>
-                            {intl.formatMessage({ id: `distribution.linkStatus.${status}` })}
-                          </option>
-                        ))}
-                      </Form.Select>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="hb-actions hb-actions--wrap">
-                <Button size="sm" variant="secondary" onClick={() => setCommentModal({ comment })}>
-                  {intl.formatMessage({ id: "common.edit" })}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    updateComment.mutate({
-                      id: comment.id,
-                      status: comment.status === "done" ? "pending" : "done",
-                    })
-                  }
-                >
-                  {intl.formatMessage({
-                    id:
-                      comment.status === "done"
-                        ? "distribution.markPending"
-                        : "distribution.markDone",
-                  })}
-                </Button>
-                <Button size="sm" variant="danger" onClick={() => deleteComment.mutate(comment.id)}>
-                  {intl.formatMessage({ id: "common.delete" })}
-                </Button>
-              </div>
-            </article>
-          ))
+              </article>
+            );
+          })
         )}
       </section>
 
@@ -318,6 +439,18 @@ export function DistributionDetailPage() {
             await refresh();
           }}
           errorMessage={errorMessage}
+        />
+      )}
+
+      {reportModal && (
+        <ReportIssueModal distributionId={distribution.id} onClose={() => setReportModal(false)} />
+      )}
+
+      {commentReplacement && (
+        <CommentReplacementModal
+          caseID={commentReplacement.caseID}
+          commentID={commentReplacement.commentID}
+          onClose={() => setCommentReplacement(null)}
         />
       )}
     </div>

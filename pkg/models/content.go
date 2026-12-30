@@ -21,23 +21,24 @@ type ContentVariant struct {
 }
 
 type Distribution struct {
-	ID              string      `json:"id"`
-	ContentID       string      `json:"content_id"`
-	VariantID       string      `json:"variant_id"`
-	SocialAccountID string      `json:"social_account_id"`
-	Platform        string      `json:"platform"`
-	AccountHandle   string      `json:"account_handle"`
-	AccountName     string      `json:"account_name"`
-	Status          string      `json:"status"`
-	QueuePosition   int         `json:"queue_position"`
-	PlannedDate     string      `json:"planned_date"`
-	CaptionOverride *string     `json:"caption_override,omitempty"`
-	MediaOverridden bool        `json:"media_overridden"`
-	PublicCode      string      `json:"public_code"`
-	ContentTitle    string      `json:"content_title,omitempty"`
-	ContentCaption  string      `json:"content_caption,omitempty"`
-	UpdatedAt       string      `json:"updated_at,omitempty"`
-	Media           []MediaItem `json:"media,omitempty"`
+	ID                     string      `json:"id"`
+	ContentID              string      `json:"content_id"`
+	VariantID              string      `json:"variant_id"`
+	SocialAccountID        string      `json:"social_account_id"`
+	Platform               string      `json:"platform"`
+	AccountHandle          string      `json:"account_handle"`
+	AccountName            string      `json:"account_name"`
+	Status                 string      `json:"status"`
+	QueuePosition          int         `json:"queue_position"`
+	PlannedDate            string      `json:"planned_date"`
+	CaptionOverride        *string     `json:"caption_override,omitempty"`
+	MediaOverridden        bool        `json:"media_overridden"`
+	PublicCode             string      `json:"public_code"`
+	ContentTitle           string      `json:"content_title,omitempty"`
+	ContentCaption         string      `json:"content_caption,omitempty"`
+	UpdatedAt              string      `json:"updated_at,omitempty"`
+	Media                  []MediaItem `json:"media,omitempty"`
+	ReplacesDistributionID string      `json:"replaces_distribution_id,omitempty"`
 }
 
 type Content struct {
@@ -54,8 +55,9 @@ type Content struct {
 }
 
 type DashboardData struct {
-	Ready           []Distribution `json:"ready"`
-	Scheduled       []Distribution `json:"scheduled"`
-	PendingComments []Comment      `json:"pending_comments"`
-	LinksToCheck    []LinkUsage    `json:"links_to_check"`
+	Ready           []Distribution   `json:"ready"`
+	Scheduled       []Distribution   `json:"scheduled"`
+	PendingComments []Comment        `json:"pending_comments"`
+	LinksToCheck    []LinkUsage      `json:"links_to_check"`
+	OpenModeration  []ModerationCase `json:"open_moderation"`
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/content"
 	"github.com/felrfn/hanabi/pkg/credentials"
 	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/moderation"
 	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
@@ -29,6 +30,7 @@ type Server struct {
 	accounts        *accounts.Service
 	content         *content.Service
 	media           *media.Service
+	moderation      *moderation.Service
 	publishing      *publishing.Service
 	update          *update.Service
 	vault           *credentials.Vault
@@ -45,8 +47,8 @@ type Server struct {
 	updateLastSweep time.Time
 }
 
-func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, publishingSvc *publishing.Service, updateSvc *update.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
-	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, publishing: publishingSvc, update: updateSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time), updateChecks: make(map[string][]time.Time)}
+func NewServer(cfg config.Config, store *sqlite.Store, setupSvc *setup.Service, authSvc *auth.Service, accountsSvc *accounts.Service, contentSvc *content.Service, mediaSvc *media.Service, moderationSvc *moderation.Service, publishingSvc *publishing.Service, updateSvc *update.Service, vault *credentials.Vault, sessions *auth.SessionManager, web http.Handler, version string) *Server {
+	return &Server{cfg: cfg, store: store, setup: setupSvc, auth: authSvc, accounts: accountsSvc, content: contentSvc, media: mediaSvc, moderation: moderationSvc, publishing: publishingSvc, update: updateSvc, vault: vault, sessions: sessions, web: web, version: version, unlockFailures: make(map[string][]time.Time), publicHits: make(map[string][]time.Time), updateChecks: make(map[string][]time.Time)}
 }
 
 func (s *Server) Router() http.Handler {
@@ -108,6 +110,18 @@ func (s *Server) Router() http.Handler {
 		r.Patch("/publication-records/{recordID}", s.handleUpdatePublicationRecord)
 		r.Get("/history/publications", s.handlePublicationHistory)
 		r.Get("/history/activity", s.handleActivityHistory)
+
+		r.Get("/moderation/categories", s.handleListModerationCategories)
+		r.Post("/moderation/categories", s.handleCreateModerationCategory)
+		r.Patch("/moderation/categories/{categoryID}", s.handleUpdateModerationCategory)
+		r.Get("/moderation/cases", s.handleListModerationCases)
+		r.Post("/moderation/cases", s.handleCreateModerationCase)
+		r.Get("/moderation/cases/{caseID}", s.handleGetModerationCase)
+		r.Patch("/moderation/cases/{caseID}", s.handleUpdateModerationCase)
+		r.Post("/moderation/cases/{caseID}/distributions", s.handleLinkModerationDistribution)
+		r.Get("/moderation/replacements/preview", s.handleReplacementPreview)
+		r.Post("/moderation/cases/{caseID}/replacements", s.handleCreateReplacement)
+		r.Get("/moderation/cases/{caseID}/comment-replacement-preview", s.handleCommentReplacementPreview)
 
 		r.Get("/platforms", s.handlePlatforms)
 		r.Get("/categories", s.handleListCategories)

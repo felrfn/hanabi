@@ -22,16 +22,17 @@ type LinkUsage struct {
 }
 
 type Comment struct {
-	ID             string      `json:"id"`
-	DistributionID string      `json:"distribution_id"`
-	Body           string      `json:"body"`
-	Position       int         `json:"position"`
-	Status         string      `json:"status"`
-	Media          []MediaItem `json:"media"`
-	Links          []LinkUsage `json:"links"`
-	ContentTitle   string      `json:"content_title,omitempty"`
-	Platform       string      `json:"platform,omitempty"`
-	AccountHandle  string      `json:"account_handle,omitempty"`
+	ID                string      `json:"id"`
+	DistributionID    string      `json:"distribution_id"`
+	Body              string      `json:"body"`
+	Position          int         `json:"position"`
+	Status            string      `json:"status"`
+	ReplacesCommentID string      `json:"replaces_comment_id,omitempty"`
+	Media             []MediaItem `json:"media"`
+	Links             []LinkUsage `json:"links"`
+	ContentTitle      string      `json:"content_title,omitempty"`
+	Platform          string      `json:"platform,omitempty"`
+	AccountHandle     string      `json:"account_handle,omitempty"`
 }
 
 type PublicationRecord struct {

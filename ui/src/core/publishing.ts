@@ -1,4 +1,5 @@
 import type { Distribution, MediaItem } from "./content";
+import type { DistributionModeration } from "./moderation";
 
 export type Link = {
   id: string;
@@ -27,6 +28,7 @@ export type Comment = {
   body: string;
   position: number;
   status: "pending" | "done";
+  replaces_comment_id?: string;
   media: MediaItem[];
   links: LinkUsage[];
   content_title?: string;
@@ -50,6 +52,7 @@ export type DistributionDetail = {
   distribution: Distribution;
   comments: Comment[];
   publication_record: PublicationRecord | null;
+  moderation: DistributionModeration;
 };
 
 export type PublicationHistoryItem = {

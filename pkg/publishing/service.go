@@ -106,10 +106,11 @@ func (s *Service) DeleteLink(ctx context.Context, workspaceID, actor, linkID str
 }
 
 type CommentInput struct {
-	Body     *string   `json:"body"`
-	MediaIDs *[]string `json:"media_ids"`
-	LinkIDs  *[]string `json:"link_ids"`
-	Status   *string   `json:"status"`
+	Body              *string   `json:"body"`
+	MediaIDs          *[]string `json:"media_ids"`
+	LinkIDs           *[]string `json:"link_ids"`
+	Status            *string   `json:"status"`
+	ReplacesCommentID *string   `json:"replaces_comment_id"`
 }
 
 func (s *Service) ListComments(ctx context.Context, workspaceID, distributionID string) ([]models.Comment, error) {
@@ -149,8 +150,12 @@ func (s *Service) CreateComment(ctx context.Context, workspaceID, actor, distrib
 	if err != nil {
 		return models.Comment{}, err
 	}
+	replacesCommentID := ""
+	if input.ReplacesCommentID != nil {
+		replacesCommentID = strings.TrimSpace(*input.ReplacesCommentID)
+	}
 	id := uuid.NewString()
-	if err := s.store.CreateComment(ctx, workspaceID, distributionID, id, body, position, mediaIDs, linkIDs, time.Now()); err != nil {
+	if err := s.store.CreateComment(ctx, workspaceID, distributionID, id, body, position, mediaIDs, linkIDs, replacesCommentID, time.Now()); err != nil {
 		if errors.Is(err, sqlite.ErrNotFound) {
 			return models.Comment{}, invalid("not_found", "", "distribution not found")
 		}
@@ -191,6 +196,9 @@ func (s *Service) UpdateComment(ctx context.Context, workspaceID, actor, comment
 		return models.Comment{}, invalid("invalid_comment", "", err.Error())
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "comment.updated", "comment", commentID, nil)
+	if input.Status != nil && *input.Status == "done" && current.ReplacesCommentID != "" {
+		_ = s.store.ResolveModerationCasesForComment(ctx, workspaceID, actor, current.ReplacesCommentID, time.Now())
+	}
 	return s.store.GetComment(ctx, workspaceID, commentID)
 }
 
@@ -317,6 +325,9 @@ func (s *Service) PublishDistribution(ctx context.Context, workspaceID, actor, d
 		return models.PublicationRecord{}, err
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "distribution.published_manually", "distribution", distributionID, map[string]any{"url": record.URL})
+	if dist.ReplacesDistributionID != "" {
+		_ = s.store.ResolveModerationCasesForDistribution(ctx, workspaceID, actor, dist.ReplacesDistributionID, time.Now())
+	}
 	return s.store.PublicationRecord(ctx, workspaceID, distributionID)
 }
 

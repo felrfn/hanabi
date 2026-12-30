@@ -95,10 +95,16 @@ func (s *Server) handleGetDistribution(w http.ResponseWriter, r *http.Request) {
 	if rec, err := s.publishing.PublicationRecord(r.Context(), admin.WorkspaceID, distID); err == nil {
 		record = rec
 	}
+	moderationSummary, err := s.moderation.DistributionModeration(r.Context(), admin.WorkspaceID, distID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load distribution moderation")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"distribution":       dist,
 		"comments":           comments,
 		"publication_record": record,
+		"moderation":         moderationSummary,
 	})
 }
 

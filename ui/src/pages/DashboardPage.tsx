@@ -21,8 +21,37 @@ export function DashboardPage() {
   const scheduled = dashboard.data?.scheduled ?? [];
   const pendingComments = dashboard.data?.pending_comments ?? [];
   const linksToCheck = dashboard.data?.links_to_check ?? [];
+  const openModeration = dashboard.data?.open_moderation ?? [];
   return (
     <div className="hb-page">
+      {openModeration.length > 0 && (
+        <section className="hb-card">
+          <h2>{intl.formatMessage({ id: "moderation.dashboard.section" })}</h2>
+          <div className="hb-list">
+            {openModeration.map((item) => (
+              <Link
+                key={item.id}
+                to={`/moderation/${item.id}`}
+                className="hb-list__row hb-list__link"
+              >
+                <div>
+                  <strong>
+                    {intl.formatMessage({ id: `moderation.caseType.${item.case_type}` })}
+                  </strong>
+                  <div className="hb-muted">
+                    {item.reason_name}
+                    {item.content_title ? ` · ${item.content_title}` : ""}
+                    {item.account_handle ? ` · ${item.account_handle}` : ""}
+                  </div>
+                </div>
+                <span className="hb-badge hb-badge--moderation-open">
+                  {intl.formatMessage({ id: "moderation.status.open" })}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       <Section
         title={intl.formatMessage({ id: "dashboard.ready" })}
         empty={intl.formatMessage({ id: "dashboard.readyEmpty" })}

@@ -45,7 +45,8 @@ Queues are intentionally neutral. A planned date that has passed does not mark w
 ## MVP boundaries
 
 - The first core release covers the publishing loop: setup, login, accounts and groups, content and media, target accounts, queues, manual publishing, comments and links, and history.
-- Moderation and replacements, UI database import, and update notifications come after the core loop.
+- Moderation cases, account status handling, and replacement distributions or comments are available after the core loop.
+- UI database import, media root moves, and remaining operations follow.
 - Extensions are planned after the core workflow is stable.
 - Publishing is manual. Platform API adapters and a local agent are not part of the MVP.
 - The workspace is single-tenant with one admin account.

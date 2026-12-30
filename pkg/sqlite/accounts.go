@@ -293,46 +293,7 @@ func (s *Store) GetSocialAccountRecord(ctx context.Context, workspaceID, account
 }
 
 func (s *Store) UpdateSocialAccount(ctx context.Context, workspaceID, accountID, handle, displayName, platformStatus string, archived bool, intervalUnit string, intervalValue int, categoryIDs []string, now time.Time) error {
-	ts := now.UTC().Format(time.RFC3339Nano)
-	var archivedAt any
-	if archived {
-		archivedAt = ts
-	}
-	var unit any
-	var value any
-	if intervalUnit != "" {
-		unit = intervalUnit
-		value = intervalValue
-	}
-	tx, err := s.Write.BeginTxx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `
-		UPDATE social_accounts
-		SET handle = ?, display_name = ?, platform_status = ?, archived_at = ?,
-		    upload_interval_unit = ?, upload_interval_value = ?, updated_at = ?
-		WHERE id = ? AND workspace_id = ?`,
-		handle, displayName, platformStatus, archivedAt, unit, value, ts, accountID, workspaceID)
-	if err != nil {
-		return err
-	}
-	if err := requireOneRow(result); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM social_account_categories WHERE social_account_id = ?`, accountID); err != nil {
-		return err
-	}
-	for _, categoryID := range uniqueStrings(categoryIDs) {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT OR IGNORE INTO social_account_categories (social_account_id, category_id)
-			SELECT ?, id FROM account_categories WHERE id = ? AND workspace_id = ?`,
-			accountID, categoryID, workspaceID); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return s.updateSocialAccount(ctx, workspaceID, accountID, handle, displayName, platformStatus, archived, intervalUnit, intervalValue, categoryIDs, nil, now)
 }
 
 func (s *Store) SetCredentialOverride(ctx context.Context, workspaceID, accountID, method, loginID, passwordCipher, notesCipher string, now time.Time) error {

@@ -79,6 +79,8 @@ export type SocialAccountPayload = {
   upload_interval_unit?: string;
   upload_interval_value?: number;
   category_ids?: string[];
+  moderation_reason_category_id?: string;
+  moderation_notes?: string;
 };
 
 export type OverridePayload = {

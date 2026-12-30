@@ -4,6 +4,7 @@ import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { useErrorMessage } from "src/core/i18n";
+import type { ModerationCase } from "src/core/moderation";
 import type { Link } from "src/core/publishing";
 
 export function LinksPage() {
@@ -17,6 +18,20 @@ export function LinksPage() {
     queryKey: ["links"],
     queryFn: () => apiFetch<{ links: Link[] }>("/api/v1/links"),
   });
+  const moderationCases = useQuery({
+    queryKey: ["moderation-cases"],
+    queryFn: () => apiFetch<{ cases: ModerationCase[] }>("/api/v1/moderation/cases?status=open"),
+  });
+  const affectedLinkIDs = new Set<string>();
+  for (const item of moderationCases.data?.cases ?? []) {
+    for (const target of item.targets) {
+      if (target.target_type !== "link_usage") continue;
+      const snapshot = target.snapshot as {
+        link_usage?: { link_id?: string };
+      };
+      if (snapshot.link_usage?.link_id) affectedLinkIDs.add(snapshot.link_usage.link_id);
+    }
+  }
   const save = useMutation({
     mutationFn: (input: {
       id?: string;
@@ -88,6 +103,11 @@ export function LinksPage() {
                 {link.archived && (
                   <span className="hb-badge hb-badge--muted">
                     {intl.formatMessage({ id: "links.form.archived" })}
+                  </span>
+                )}
+                {affectedLinkIDs.has(link.id) && (
+                  <span className="hb-badge hb-badge--warning">
+                    {intl.formatMessage({ id: "moderation.badge.affected" })}
                   </span>
                 )}
               </div>

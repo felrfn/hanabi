@@ -36,6 +36,7 @@ export type Distribution = {
   content_caption?: string;
   updated_at?: string;
   media?: MediaItem[];
+  replaces_distribution_id?: string;
 };
 
 export type ContentItem = {
@@ -51,6 +52,7 @@ export type ContentItem = {
   updated_at: string;
 };
 
+import type { ModerationCase } from "./moderation";
 import type { Comment, LinkUsage } from "./publishing";
 
 export type DashboardData = {
@@ -58,6 +60,7 @@ export type DashboardData = {
   scheduled: Distribution[];
   pending_comments: Comment[];
   links_to_check: LinkUsage[];
+  open_moderation: ModerationCase[];
 };
 
 export function mediaAssets(items: MediaItem[]): MediaAsset[] {

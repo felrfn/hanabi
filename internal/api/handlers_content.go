@@ -11,6 +11,7 @@ import (
 
 	"github.com/felrfn/hanabi/pkg/content"
 	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/moderation"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
 
@@ -260,11 +261,17 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load link checks")
 		return
 	}
+	openModeration, err := s.moderation.ListCases(r.Context(), admin.WorkspaceID, moderation.CaseFilter{Status: "open"})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load moderation cases")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ready":            data.Ready,
 		"scheduled":        data.Scheduled,
 		"pending_comments": pending,
 		"links_to_check":   linksToCheck,
+		"open_moderation":  openModeration,
 	})
 }
 

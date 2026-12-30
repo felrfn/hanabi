@@ -17,7 +17,9 @@ import { DistributionDetailPage } from "src/pages/DistributionDetailPage";
 import { HistoryPage } from "src/pages/HistoryPage";
 import { LinksPage } from "src/pages/LinksPage";
 import { LoginPage } from "src/pages/LoginPage";
-import { PlaceholderPage } from "src/pages/PlaceholderPage";
+import { ModerationDetailPage } from "src/pages/ModerationDetailPage";
+import { ModerationPage } from "src/pages/ModerationPage";
+import { ReplacementPage } from "src/pages/ReplacementPage";
 import { SettingsPage } from "src/pages/SettingsPage";
 import { SetupPage } from "src/pages/SetupPage";
 
@@ -60,7 +62,12 @@ export function App() {
                     <Route path="accounts/:profileId" element={<AccountDetailPage />} />
                     <Route path="accounts/:profileId/edit" element={<AccountFormPage />} />
                     <Route path="links" element={<LinksPage />} />
-                    <Route path="moderation" element={<PlaceholderPage />} />
+                    <Route path="moderation" element={<ModerationPage />} />
+                    <Route path="moderation/:caseId" element={<ModerationDetailPage />} />
+                    <Route
+                      path="moderation/cases/:caseId/replacement"
+                      element={<ReplacementPage />}
+                    />
                     <Route path="history" element={<HistoryPage />} />
                     <Route
                       path="distributions/:distributionId"

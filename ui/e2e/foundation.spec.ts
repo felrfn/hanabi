@@ -110,6 +110,62 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: "Save publication" }).click();
   await expect(page.getByRole("heading", { name: "Publication record" })).toBeVisible();
 
+  const originalDistributionURL = page.url();
+  await page.getByRole("button", { name: "Report issue" }).click();
+  await page.getByLabel(/Reason category/).selectOption({ label: "copyright" });
+  await page.getByLabel(/Media: pixel.png/).check();
+  await page.getByRole("button", { name: "Create case" }).click();
+  await expect(page.getByText("Active moderation case")).toBeVisible();
+  await page.getByRole("link", { name: "Create replacement" }).first().click();
+  await expect(page).toHaveURL(/\/moderation\/cases\/[^/]+\/replacement/);
+  await expect(page.getByRole("heading", { name: "Copied automatically" })).toBeVisible();
+  await page.locator("#replacement-account").selectOption({ index: 1 });
+  await page.locator("#replacement-caption").fill("Launch caption replacement");
+  await page.getByRole("button", { name: "Add to queue" }).click();
+  await expect(page).toHaveURL(/\/distributions\/[^/]+$/);
+  await expect(page.getByText("Replacement for")).toBeVisible();
+  await page.getByRole("button", { name: "Mark as published" }).click();
+  await page.locator("#publish-url").fill("https://social.example/replacement");
+  await page.getByRole("button", { name: "Save publication" }).click();
+  await expect(page.getByRole("heading", { name: "Publication record" })).toBeVisible();
+
+  await page.goto(originalDistributionURL);
+  await page.getByRole("button", { name: "Report issue" }).click();
+  await page.locator("#report-case-type").selectOption("comment_deleted");
+  await page.getByLabel(/Reason category/).selectOption({ label: "copyright" });
+  await page.getByLabel(/Comment #1/).check();
+  await page.getByRole("button", { name: "Create case" }).click();
+  await expect(page.getByText("Deleted by platform")).toBeVisible();
+  await page.getByRole("button", { name: "Add replacement comment" }).click();
+  await page.locator("#replacement-comment-body").fill("Replacement comment");
+  await page.getByRole("button", { name: "Save replacement comment" }).click();
+  const replacementCommentCard = page.locator(".hb-comment-card").last();
+  await expect(replacementCommentCard).toContainText("Replacement comment");
+  await replacementCommentCard.getByRole("button", { name: "Mark done" }).click();
+  await expect(
+    replacementCommentCard.locator(".hb-badge").filter({ hasText: "Done" }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Moderation" }).click();
+  await expect(page).toHaveURL(/\/moderation$/);
+  await expect(
+    page.locator(".hb-moderation-row").filter({ hasText: "Post takedown" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".hb-moderation-row").filter({ hasText: "Comment deleted" }),
+  ).toBeVisible();
+  await expect(page.locator(".hb-badge--moderation-resolved")).toHaveCount(2);
+
+  await page.getByRole("link", { name: "Accounts" }).click();
+  await page.getByRole("link", { name: "Main Profile" }).click();
+  await page.getByRole("button", { name: "Edit account" }).first().click();
+  await page.locator("#social-status").selectOption("banned");
+  await page.locator("#social-moderation-reason").selectOption({ label: "copyright" });
+  await page.locator("#social-moderation-notes").fill("Account banned in test");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".hb-badge--banned").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Account banned/ }).first()).toBeVisible();
+
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await page.getByLabel("Interface language").selectOption("id-ID");

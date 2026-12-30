@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { useIntl } from "react-intl";
+import { ModerationReasonsSection } from "src/components/Settings/ModerationReasonsSection";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { useErrorMessage, useLocale } from "src/core/i18n";
@@ -348,6 +349,8 @@ export function SettingsPage() {
           </Button>
         </Form>
       </section>
+
+      <ModerationReasonsSection />
 
       <section className="hb-card">
         <h2>{intl.formatMessage({ id: "settings.updates.section" })}</h2>

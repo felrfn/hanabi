@@ -218,7 +218,7 @@ func (s *Store) contentDistributions(ctx context.Context, workspaceID, contentID
 		       sa.handle, sa.display_name, d.status, d.queue_position, COALESCE(d.planned_date, ''),
 		       d.caption_override, d.media_overridden,
 		       COALESCE((SELECT code FROM public_refs WHERE entity_type = 'distribution' AND entity_id = d.id), ''),
-		       c.title, c.caption, d.updated_at
+		       c.title, c.caption, d.updated_at, COALESCE(d.replaces_distribution_id, '')
 		FROM distributions d
 		JOIN content_variants v ON v.id = d.variant_id
 		JOIN social_accounts sa ON sa.id = d.social_account_id
@@ -242,7 +242,8 @@ func (s *Store) contentDistributions(ctx context.Context, workspaceID, contentID
 		var mediaOverridden int
 		if err := rows.Scan(&d.ID, &d.ContentID, &d.VariantID, &d.SocialAccountID, &d.Platform,
 			&d.AccountHandle, &d.AccountName, &d.Status, &d.QueuePosition, &d.PlannedDate,
-			&captionOverride, &mediaOverridden, &d.PublicCode, &d.ContentTitle, &d.ContentCaption, &d.UpdatedAt); err != nil {
+			&captionOverride, &mediaOverridden, &d.PublicCode, &d.ContentTitle, &d.ContentCaption,
+			&d.UpdatedAt, &d.ReplacesDistributionID); err != nil {
 			return nil, err
 		}
 		if captionOverride.Valid {

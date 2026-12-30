@@ -106,9 +106,10 @@ func (s *Store) commentLinks(ctx context.Context, commentID string) ([]models.Li
 func (s *Store) GetComment(ctx context.Context, workspaceID, commentID string) (models.Comment, error) {
 	var c models.Comment
 	err := s.Read.QueryRowContext(ctx, `
-		SELECT id, distribution_id, body, position, status FROM comments
+		SELECT id, distribution_id, body, position, status, COALESCE(replaces_comment_id, '')
+		FROM comments
 		WHERE id = ? AND workspace_id = ?`, commentID, workspaceID).
-		Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status)
+		Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status, &c.ReplacesCommentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -125,7 +126,8 @@ func (s *Store) GetComment(ctx context.Context, workspaceID, commentID string) (
 
 func (s *Store) ListComments(ctx context.Context, workspaceID, distributionID string) ([]models.Comment, error) {
 	rows, err := s.Read.QueryContext(ctx, `
-		SELECT id, distribution_id, body, position, status FROM comments
+		SELECT id, distribution_id, body, position, status, COALESCE(replaces_comment_id, '')
+		FROM comments
 		WHERE workspace_id = ? AND distribution_id = ? ORDER BY position, created_at`, workspaceID, distributionID)
 	if err != nil {
 		return nil, err
@@ -134,7 +136,7 @@ func (s *Store) ListComments(ctx context.Context, workspaceID, distributionID st
 	comments := make([]models.Comment, 0)
 	for rows.Next() {
 		var c models.Comment
-		if err := rows.Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status); err != nil {
+		if err := rows.Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status, &c.ReplacesCommentID); err != nil {
 			return nil, err
 		}
 		comments = append(comments, c)
@@ -223,7 +225,7 @@ type queryExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func (s *Store) CreateComment(ctx context.Context, workspaceID, distributionID, id, body string, position int, mediaIDs, linkIDs []string, now time.Time) error {
+func (s *Store) CreateComment(ctx context.Context, workspaceID, distributionID, id, body string, position int, mediaIDs, linkIDs []string, replacesCommentID string, now time.Time) error {
 	ts := now.UTC().Format(time.RFC3339Nano)
 	tx, err := s.Write.BeginTxx(ctx, nil)
 	if err != nil {
@@ -237,9 +239,21 @@ func (s *Store) CreateComment(ctx context.Context, workspaceID, distributionID, 
 	if count == 0 {
 		return ErrNotFound
 	}
+	if replacesCommentID != "" {
+		var replacementCount int
+		if err := tx.GetContext(ctx, &replacementCount, `
+			SELECT COUNT(*) FROM comments
+			WHERE id = ? AND workspace_id = ? AND distribution_id = ?`,
+			replacesCommentID, workspaceID, distributionID); err != nil {
+			return err
+		}
+		if replacementCount == 0 {
+			return fmt.Errorf("replaces_comment_id does not belong to this distribution")
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO comments (id, workspace_id, distribution_id, body, position, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`, id, workspaceID, distributionID, body, position, ts, ts); err != nil {
+		INSERT INTO comments (id, workspace_id, distribution_id, body, position, status, replaces_comment_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, id, workspaceID, distributionID, body, position, nullableString(replacesCommentID), ts, ts); err != nil {
 		return err
 	}
 	if err := replaceListedMediaTx(ctx, tx, "comment_media_items", "comment_id", id, mediaIDs); err != nil {

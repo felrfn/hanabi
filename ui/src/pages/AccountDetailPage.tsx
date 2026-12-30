@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link, useParams } from "react-router-dom";
+import { RequiredMark } from "src/components/Shared/RequiredMark";
 import type {
   AccountCategory,
   AccountProfile,
@@ -16,6 +17,7 @@ import type {
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import type { Distribution } from "src/core/content";
 import { useErrorMessage } from "src/core/i18n";
+import type { ModerationCase, ModerationReasonCategory } from "src/core/moderation";
 
 type RevealedCredential = {
   login_identifier: string;
@@ -52,6 +54,15 @@ export function AccountDetailPage() {
   const categories = useQuery({
     queryKey: ["categories"],
     queryFn: () => apiFetch<{ categories: AccountCategory[] }>("/api/v1/categories"),
+  });
+  const moderationCategories = useQuery({
+    queryKey: ["moderation-categories"],
+    queryFn: () =>
+      apiFetch<{ categories: ModerationReasonCategory[] }>("/api/v1/moderation/categories"),
+  });
+  const moderationCases = useQuery({
+    queryKey: ["moderation-cases"],
+    queryFn: () => apiFetch<{ cases: ModerationCase[] }>("/api/v1/moderation/cases"),
   });
   const credentialStatus = useQuery({
     queryKey: ["credential-status"],
@@ -176,6 +187,10 @@ export function AccountDetailPage() {
   const data = profile.data.profile;
   const unlocked = credentialStatus.data?.unlocked ?? false;
   const vaultAvailable = credentialStatus.data?.vault_available ?? true;
+  const accountIDs = new Set(data.social_accounts.map((account) => account.id));
+  const profileModerationCases = (moderationCases.data?.cases ?? []).filter(
+    (item) => item.social_account_id && accountIDs.has(item.social_account_id),
+  );
 
   return (
     <div className="hb-page">
@@ -330,6 +345,29 @@ export function AccountDetailPage() {
         </div>
       </section>
 
+      {profileModerationCases.length > 0 && (
+        <section className="hb-card">
+          <h3>{intl.formatMessage({ id: "nav.moderation" })}</h3>
+          <div className="hb-list">
+            {profileModerationCases.map((item) => (
+              <Link
+                key={item.id}
+                to={`/moderation/${item.id}`}
+                className="hb-list__row hb-list__link"
+              >
+                <span>
+                  {intl.formatMessage({ id: `moderation.caseType.${item.case_type}` })} ·{" "}
+                  {item.reason_name}
+                </span>
+                <span className={`hb-badge hb-badge--moderation-${item.status}`}>
+                  {intl.formatMessage({ id: `moderation.status.${item.status}` })}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {unlockState && (
         <Modal show onHide={() => setUnlockState(null)} centered>
           <Form
@@ -375,11 +413,16 @@ export function AccountDetailPage() {
         <EditSocialAccountModal
           account={editAccount}
           categories={(categories.data?.categories ?? []).filter((category) => !category.archived)}
+          moderationCategories={(moderationCategories.data?.categories ?? []).filter(
+            (category) => !category.archived,
+          )}
           onClose={() => setEditAccount(null)}
           onSaved={async () => {
             setEditAccount(null);
             await queryClient.invalidateQueries({ queryKey: ["profile", profileId] });
             await queryClient.invalidateQueries({ queryKey: ["profiles"] });
+            await queryClient.invalidateQueries({ queryKey: ["moderation-cases"] });
+            await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
           }}
         />
       )}
@@ -481,15 +524,18 @@ function QueueModal({ account, onClose }: { account: SocialAccount; onClose: () 
 function EditSocialAccountModal({
   account,
   categories,
+  moderationCategories,
   onClose,
   onSaved,
 }: {
   account: SocialAccount;
   categories: AccountCategory[];
+  moderationCategories: ModerationReasonCategory[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const intl = useIntl();
+  const errorMessage = useErrorMessage();
   const [handle, setHandle] = useState(account.handle);
   const [displayName, setDisplayName] = useState(account.display_name);
   const [status, setStatus] = useState(account.platform_status);
@@ -497,7 +543,11 @@ function EditSocialAccountModal({
   const [unit, setUnit] = useState(account.upload_interval_unit);
   const [value, setValue] = useState(account.upload_interval_value || 1);
   const [categoryIDs, setCategoryIDs] = useState(account.categories.map((c) => c.id));
+  const [reasonCategoryID, setReasonCategoryID] = useState("");
+  const [moderationNotes, setModerationNotes] = useState("");
   const [error, setError] = useState("");
+  const needsModeration =
+    status !== account.platform_status && (status === "banned" || status === "restricted");
   const save = useMutation({
     mutationFn: () => {
       const payload: SocialAccountPayload = {
@@ -509,10 +559,19 @@ function EditSocialAccountModal({
         upload_interval_value: value,
         category_ids: categoryIDs,
       };
+      if (needsModeration) {
+        payload.moderation_reason_category_id = reasonCategoryID;
+        payload.moderation_notes = moderationNotes;
+      }
       return apiJSON(`/api/v1/social-accounts/${account.id}`, "PATCH", payload);
     },
     onSuccess: onSaved,
-    onError: (err) => setError(err instanceof ApiError ? err.message : "error"),
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
   });
   return (
     <Modal show onHide={onClose} centered>
@@ -546,6 +605,41 @@ function EditSocialAccountModal({
             </option>
           </Form.Select>
         </Form.Group>
+        {needsModeration && (
+          <>
+            <Form.Group className="mb-3" controlId="social-moderation-reason">
+              <Form.Label>
+                {intl.formatMessage({ id: "moderation.form.reason" })}
+                <RequiredMark />
+              </Form.Label>
+              <Form.Select
+                value={reasonCategoryID}
+                onChange={(event) => setReasonCategoryID(event.target.value)}
+                required
+              >
+                <option value="">—</option>
+                {moderationCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Form.Select>
+            </Form.Group>
+            <Form.Group className="mb-3" controlId="social-moderation-notes">
+              <Form.Label>
+                {intl.formatMessage({ id: "moderation.form.notes" })}
+                <RequiredMark />
+              </Form.Label>
+              <Form.Control
+                as="textarea"
+                rows={3}
+                value={moderationNotes}
+                onChange={(event) => setModerationNotes(event.target.value)}
+                required
+              />
+            </Form.Group>
+          </>
+        )}
         <Form.Group className="mb-3" controlId="social-interval-unit">
           <Form.Label>{intl.formatMessage({ id: "accounts.detail.interval" })}</Form.Label>
           <Form.Select
@@ -608,7 +702,13 @@ function EditSocialAccountModal({
         <Button variant="secondary" onClick={onClose}>
           {intl.formatMessage({ id: "common.cancel" })}
         </Button>
-        <Button onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button
+          onClick={() => save.mutate()}
+          disabled={
+            save.isPending ||
+            (needsModeration && (!reasonCategoryID.trim() || !moderationNotes.trim()))
+          }
+        >
           {intl.formatMessage({ id: "common.save" })}
         </Button>
       </Modal.Footer>
