@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/felrfn/hanabi/pkg/deletion"
 	"github.com/felrfn/hanabi/pkg/models"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -87,22 +88,20 @@ func (s *Service) UpdateLink(ctx context.Context, workspaceID, actor, linkID str
 	return nil
 }
 
-func (s *Service) DeleteLink(ctx context.Context, workspaceID, actor, linkID string) error {
-	count, err := s.store.LinkUsageCount(ctx, workspaceID, linkID)
+func (s *Service) DeleteLink(ctx context.Context, workspaceID, actor, linkID string) (deletion.Outcome, error) {
+	outcome, err := s.store.DeleteLink(ctx, workspaceID, linkID)
 	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return invalid("link_in_use", "", "link is used by a comment; archive it instead")
-	}
-	if err := s.store.DeleteLink(ctx, workspaceID, linkID); err != nil {
 		if errors.Is(err, sqlite.ErrNotFound) {
-			return invalid("not_found", "", "link not found")
+			return "", invalid("not_found", "", "link not found")
 		}
-		return err
+		return "", err
 	}
-	_ = s.store.LogActivity(ctx, workspaceID, actor, "link.deleted", "link", linkID, nil)
-	return nil
+	action := "link.deleted"
+	if outcome == deletion.Archived {
+		action = "link.archived"
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, action, "link", linkID, map[string]any{"via": "delete"})
+	return outcome, nil
 }
 
 type CommentInput struct {
@@ -111,6 +110,7 @@ type CommentInput struct {
 	LinkIDs           *[]string `json:"link_ids"`
 	Status            *string   `json:"status"`
 	ReplacesCommentID *string   `json:"replaces_comment_id"`
+	Archived          *bool     `json:"archived"`
 }
 
 func (s *Service) ListComments(ctx context.Context, workspaceID, distributionID string) ([]models.Comment, error) {
@@ -121,6 +121,10 @@ func (s *Service) ListComments(ctx context.Context, workspaceID, distributionID 
 		return nil, err
 	}
 	return s.store.ListComments(ctx, workspaceID, distributionID)
+}
+
+func (s *Service) ListArchivedComments(ctx context.Context, workspaceID string) ([]models.Comment, error) {
+	return s.store.ListArchivedComments(ctx, workspaceID)
 }
 
 func validateCommentStatus(status string) error {
@@ -142,9 +146,8 @@ func (s *Service) CreateComment(ctx context.Context, workspaceID, actor, distrib
 	if input.LinkIDs != nil {
 		linkIDs = *input.LinkIDs
 	}
-	// A comment still needs text or media; links alone are not content.
-	if body == "" && len(mediaIDs) == 0 {
-		return models.Comment{}, invalid("comment_content_required", "body", "comment requires text or media")
+	if body == "" && len(mediaIDs) == 0 && len(linkIDs) == 0 {
+		return models.Comment{}, invalid("comment_content_required", "body", "comment requires text, media, or a link")
 	}
 	position, err := s.store.NextCommentPosition(ctx, distributionID)
 	if err != nil {
@@ -173,6 +176,10 @@ func (s *Service) UpdateComment(ctx context.Context, workspaceID, actor, comment
 		}
 		return models.Comment{}, err
 	}
+	hasContentUpdate := input.Body != nil || input.MediaIDs != nil || input.LinkIDs != nil || input.Status != nil || input.ReplacesCommentID != nil
+	if current.Archived && hasContentUpdate && (input.Archived == nil || *input.Archived) {
+		return models.Comment{}, invalid("comment_archived", "", "archived comment cannot be edited")
+	}
 	body := current.Body
 	if input.Body != nil {
 		body = strings.TrimSpace(*input.Body)
@@ -181,36 +188,54 @@ func (s *Service) UpdateComment(ctx context.Context, workspaceID, actor, comment
 	if input.MediaIDs != nil {
 		mediaCount = len(*input.MediaIDs)
 	}
-	if body == "" && mediaCount == 0 {
-		return models.Comment{}, invalid("comment_content_required", "body", "comment requires text or media")
+	linkCount := len(current.Links)
+	if input.LinkIDs != nil {
+		linkCount = len(*input.LinkIDs)
 	}
+	if body == "" && mediaCount == 0 && linkCount == 0 {
+		return models.Comment{}, invalid("comment_content_required", "body", "comment requires text, media, or a link")
+	}
+	overridden := input.Body != nil || input.MediaIDs != nil || input.LinkIDs != nil
 	if input.Status != nil {
 		if err := validateCommentStatus(*input.Status); err != nil {
 			return models.Comment{}, err
 		}
 	}
-	if err := s.store.UpdateComment(ctx, workspaceID, commentID, input.Body, input.MediaIDs, input.LinkIDs, input.Status, time.Now()); err != nil {
+	if err := s.store.UpdateComment(ctx, workspaceID, commentID, input.Body, input.MediaIDs, input.LinkIDs, input.Status, input.Archived, overridden, time.Now()); err != nil {
 		if errors.Is(err, sqlite.ErrNotFound) {
 			return models.Comment{}, invalid("not_found", "", "comment not found")
 		}
 		return models.Comment{}, invalid("invalid_comment", "", err.Error())
 	}
-	_ = s.store.LogActivity(ctx, workspaceID, actor, "comment.updated", "comment", commentID, nil)
+	action := "comment.updated"
+	if input.Archived != nil && !hasContentUpdate {
+		if *input.Archived {
+			action = "comment.archived"
+		} else {
+			action = "comment.restored"
+		}
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, action, "comment", commentID, nil)
 	if input.Status != nil && *input.Status == "done" && current.ReplacesCommentID != "" {
 		_ = s.store.ResolveModerationCasesForComment(ctx, workspaceID, actor, current.ReplacesCommentID, time.Now())
 	}
 	return s.store.GetComment(ctx, workspaceID, commentID)
 }
 
-func (s *Service) DeleteComment(ctx context.Context, workspaceID, actor, commentID string) error {
-	if err := s.store.DeleteComment(ctx, workspaceID, commentID); err != nil {
+func (s *Service) DeleteComment(ctx context.Context, workspaceID, actor, commentID string) (deletion.Outcome, error) {
+	outcome, err := s.store.DeleteComment(ctx, workspaceID, commentID)
+	if err != nil {
 		if errors.Is(err, sqlite.ErrNotFound) {
-			return invalid("not_found", "", "comment not found")
+			return "", invalid("not_found", "", "comment not found")
 		}
-		return err
+		return "", err
 	}
-	_ = s.store.LogActivity(ctx, workspaceID, actor, "comment.deleted", "comment", commentID, nil)
-	return nil
+	action := "comment.deleted"
+	if outcome == deletion.Archived {
+		action = "comment.archived"
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, action, "comment", commentID, map[string]any{"via": "delete"})
+	return outcome, nil
 }
 
 func (s *Service) ReorderComments(ctx context.Context, workspaceID, actor, distributionID string, orderedIDs []string) ([]models.Comment, error) {
@@ -361,8 +386,32 @@ func (s *Service) PublicationHistory(ctx context.Context, workspaceID string) ([
 	return s.store.ListPublicationHistory(ctx, workspaceID)
 }
 
+func (s *Service) PublicationHistoryPage(ctx context.Context, workspaceID string, page, pageSize int) ([]models.PublicationHistoryItem, models.Pagination, error) {
+	items, total, err := s.store.ListPublicationHistoryPage(ctx, workspaceID, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	return items, models.Pagination{Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages}, nil
+}
+
 func (s *Service) ActivityHistory(ctx context.Context, workspaceID string, limit int) ([]models.ActivityLogItem, error) {
 	return s.store.ListActivity(ctx, workspaceID, limit)
+}
+
+func (s *Service) ActivityHistoryPage(ctx context.Context, workspaceID string, page, pageSize int) ([]models.ActivityLogItem, models.Pagination, error) {
+	items, total, err := s.store.ListActivityPage(ctx, workspaceID, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	return items, models.Pagination{Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages}, nil
 }
 
 func (s *Service) PendingComments(ctx context.Context, workspaceID string) ([]models.Comment, error) {

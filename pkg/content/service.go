@@ -69,6 +69,12 @@ type UpdateVariantInput struct {
 	MediaIDs *[]string `json:"media_ids"`
 }
 
+type ContentCommentInput struct {
+	Body     string   `json:"body"`
+	MediaIDs []string `json:"media_ids"`
+	LinkIDs  []string `json:"link_ids"`
+}
+
 type TargetInput struct {
 	GroupIDs   []string `json:"group_ids"`
 	AccountIDs []string `json:"account_ids"`
@@ -83,6 +89,7 @@ type TargetResult struct {
 
 type UpdateDistributionInput struct {
 	Status           *string `json:"status"`
+	Stage            *string `json:"stage"`
 	PlannedDate      *string `json:"planned_date"`
 	ClearPlannedDate bool    `json:"clear_planned_date"`
 }
@@ -129,8 +136,32 @@ func (s *Service) ListContents(ctx context.Context, workspaceID string) ([]model
 	return s.store.ListContents(ctx, workspaceID)
 }
 
+func (s *Service) ListContentsPage(ctx context.Context, workspaceID, stage string, page, pageSize int) ([]models.Content, models.Pagination, error) {
+	items, total, err := s.store.ListContentsPage(ctx, workspaceID, stage, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	return items, models.Pagination{Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages}, nil
+}
+
 func (s *Service) GetContent(ctx context.Context, workspaceID, contentID string) (models.Content, error) {
 	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func (s *Service) SearchPublishedDistributions(ctx context.Context, workspaceID, query string, page, pageSize int) ([]models.Distribution, models.Pagination, error) {
+	items, total, err := s.store.SearchPublishedDistributions(ctx, workspaceID, query, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	return items, models.Pagination{Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages}, nil
 }
 
 func (s *Service) CreateContent(ctx context.Context, workspaceID, actor string, input CreateContentInput) (models.Content, error) {
@@ -193,6 +224,57 @@ func sameStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func validateContentComment(input *ContentCommentInput) error {
+	input.Body = strings.TrimSpace(input.Body)
+	if input.Body == "" && len(input.MediaIDs) == 0 && len(input.LinkIDs) == 0 {
+		return invalid("comment_content_required", "body", "comment requires text, media, or a link")
+	}
+	return nil
+}
+
+func (s *Service) CreateContentComment(ctx context.Context, workspaceID, actor, contentID string, input ContentCommentInput) (models.Content, error) {
+	if err := validateContentComment(&input); err != nil {
+		return models.Content{}, err
+	}
+	id := uuid.NewString()
+	if err := s.store.CreateContentComment(ctx, sqlite.ContentCommentRecord{
+		ID: id, WorkspaceID: workspaceID, ContentID: contentID, Body: input.Body,
+		MediaIDs: input.MediaIDs, LinkIDs: input.LinkIDs, Now: time.Now(),
+	}); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "content not found")
+		}
+		return models.Content{}, invalid("invalid_request", "", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content_comment.created", "content_comment", id, map[string]any{"content_id": contentID})
+	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func (s *Service) UpdateContentComment(ctx context.Context, workspaceID, actor, contentID, commentID string, input ContentCommentInput) (models.Content, error) {
+	if err := validateContentComment(&input); err != nil {
+		return models.Content{}, err
+	}
+	if err := s.store.UpdateContentComment(ctx, workspaceID, contentID, commentID, input.Body, input.MediaIDs, input.LinkIDs, time.Now()); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "comment not found")
+		}
+		return models.Content{}, invalid("invalid_request", "", err.Error())
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content_comment.updated", "content_comment", commentID, map[string]any{"content_id": contentID})
+	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func (s *Service) DeleteContentComment(ctx context.Context, workspaceID, actor, contentID, commentID string) (models.Content, error) {
+	if err := s.store.DeleteContentComment(ctx, workspaceID, contentID, commentID); err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Content{}, invalid("not_found", "", "comment not found")
+		}
+		return models.Content{}, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content_comment.deleted", "content_comment", commentID, map[string]any{"content_id": contentID})
+	return s.store.GetContent(ctx, workspaceID, contentID)
 }
 
 func (s *Service) CreateVariant(ctx context.Context, workspaceID, actor, contentID string, input CreateVariantInput) (models.Content, error) {
@@ -281,7 +363,9 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 		return TargetResult{}, err
 	}
 	accountMap := map[string]models.SocialAccount{}
+	profileMap := map[string]models.AccountProfile{}
 	for _, profile := range profiles {
+		profileMap[profile.ID] = profile
 		for _, account := range profile.SocialAccounts {
 			accountMap[account.ID] = account
 		}
@@ -294,6 +378,8 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 			selected = append(selected, id)
 		}
 	}
+	groupNamesByAccount := map[string][]string{}
+	groupNameSeen := map[string]bool{}
 	for _, groupID := range input.GroupIDs {
 		group, ok := groupMap[groupID]
 		if !ok {
@@ -301,6 +387,11 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 		}
 		for _, accountID := range group.AccountIDs {
 			addSelected(accountID)
+			key := accountID + ":" + group.Name
+			if !groupNameSeen[key] {
+				groupNameSeen[key] = true
+				groupNamesByAccount[accountID] = append(groupNamesByAccount[accountID], group.Name)
+			}
 		}
 	}
 	for _, accountID := range input.AccountIDs {
@@ -350,7 +441,7 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 		if err != nil {
 			return TargetResult{}, err
 		}
-		unit, value := effectiveInterval(account, settings)
+		unit, value := effectiveInterval(account, profileMap[account.ProfileID], settings)
 		var planned *string
 		if unit != "" && value > 0 {
 			base := today
@@ -375,13 +466,21 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 		records = append(records, sqlite.DistributionRecord{
 			ID: distID, WorkspaceID: workspaceID, ContentID: contentID, VariantID: variantID,
 			SocialAccountID: accountID, Status: "queued", QueuePosition: position,
-			PlannedDate: planned, PublicCode: code, CreatedAt: now,
+			PlannedDate: planned, PublicCode: code, TargetGroupNames: groupNamesByAccount[accountID],
+			CreatedAt: now,
 		})
 		added++
 	}
 	if len(records) > 0 {
 		if err := s.store.CreateDistributions(ctx, records); err != nil {
 			return TargetResult{}, err
+		}
+		if len(content.Comments) > 0 {
+			for _, record := range records {
+				if err := s.store.CopyContentCommentsToDistribution(ctx, workspaceID, contentID, record.ID, now); err != nil {
+					return TargetResult{}, err
+				}
+			}
 		}
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "content.targets_added", "content", contentID, map[string]any{"added": added, "skipped": skipped})
@@ -392,9 +491,12 @@ func (s *Service) AddTargets(ctx context.Context, workspaceID, actor, contentID 
 	return TargetResult{Content: updated, Added: added, Skipped: skipped}, nil
 }
 
-func effectiveInterval(account models.SocialAccount, settings models.WorkspaceSettings) (string, int) {
+func effectiveInterval(account models.SocialAccount, profile models.AccountProfile, settings models.WorkspaceSettings) (string, int) {
 	if account.UploadIntervalUnit != "" && account.UploadIntervalValue > 0 {
 		return account.UploadIntervalUnit, account.UploadIntervalValue
+	}
+	if profile.DefaultUploadIntervalUnit != "" && profile.DefaultUploadIntervalValue > 0 {
+		return profile.DefaultUploadIntervalUnit, profile.DefaultUploadIntervalValue
 	}
 	return settings.UploadIntervalUnit, settings.UploadIntervalValue
 }
@@ -446,7 +548,7 @@ func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, di
 		}
 		return models.Distribution{}, err
 	}
-	if current.Status == "published" && input.Status != nil {
+	if current.Status == "published" && (input.Status != nil || input.Stage != nil) {
 		return models.Distribution{}, invalid("published_locked", "status", "published distribution status cannot be changed")
 	}
 	var status *string
@@ -456,6 +558,14 @@ func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, di
 			return models.Distribution{}, invalid("invalid_status", "status", "status must be draft, queued, or cancelled")
 		}
 		status = &value
+	}
+	var stage *string
+	if input.Stage != nil {
+		value := strings.TrimSpace(*input.Stage)
+		if value != "plan" && value != "cart" && value != "skipped" {
+			return models.Distribution{}, invalid("invalid_stage", "stage", "stage must be plan, cart, or skipped")
+		}
+		stage = &value
 	}
 	plannedSet := input.ClearPlannedDate || input.PlannedDate != nil
 	var planned *string
@@ -475,7 +585,7 @@ func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, di
 		planned = nil
 		plannedSet = true
 	}
-	if err := s.store.UpdateDistribution(ctx, workspaceID, distributionID, status, plannedSet, planned, time.Now()); err != nil {
+	if err := s.store.UpdateDistribution(ctx, workspaceID, distributionID, status, stage, plannedSet, planned, time.Now()); err != nil {
 		return models.Distribution{}, err
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "distribution.updated", "distribution", distributionID, nil)

@@ -28,6 +28,9 @@ export type Comment = {
   body: string;
   position: number;
   status: "pending" | "done";
+  archived: boolean;
+  source_comment_id?: string;
+  overridden?: boolean;
   replaces_comment_id?: string;
   media: MediaItem[];
   links: LinkUsage[];

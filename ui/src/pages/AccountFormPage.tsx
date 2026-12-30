@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { AvatarInput } from "src/components/Shared/Avatar/AvatarInput";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import type { AccountCategory, AccountProfile, Platform, ProfilePayload } from "src/core/accounts";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
@@ -38,8 +39,13 @@ export function AccountFormPage() {
     account_notes: "",
     platforms: [] as string[],
     category_ids: [] as string[],
+    default_upload_interval_unit: "" as "" | "days" | "months",
+    default_upload_interval_value: 1,
     archived: false,
   });
+  const [avatarURL, setAvatarURL] = useState("");
+  const [avatarMediaID, setAvatarMediaID] = useState("");
+  const [avatarChanged, setAvatarChanged] = useState(false);
 
   useEffect(() => {
     if (!profile.data) return;
@@ -50,8 +56,12 @@ export function AccountFormPage() {
       login_identifier: p.login_identifier,
       login_method: p.login_method,
       account_notes: p.account_notes,
+      category_ids: p.categories.map((category) => category.id),
+      default_upload_interval_unit: p.default_upload_interval_unit,
+      default_upload_interval_value: p.default_upload_interval_value || 1,
       archived: p.archived,
     }));
+    setAvatarURL(p.avatar_url ?? "");
   }, [profile.data]);
 
   const toggle = (key: "platforms" | "category_ids", id: string) =>
@@ -68,8 +78,11 @@ export function AccountFormPage() {
         ? apiJSON<{ profile: AccountProfile }>(`/api/v1/accounts/${profileId}`, "PATCH", payload)
         : apiJSON<{ profile: AccountProfile }>("/api/v1/accounts", "POST", payload),
     onSuccess: async (data) => {
-      await queryClient.invalidateQueries({ queryKey: ["profiles"] });
-      await queryClient.invalidateQueries({ queryKey: ["profile", data.profile.id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["profiles"] }),
+        queryClient.invalidateQueries({ queryKey: ["profile", data.profile.id] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
       navigate(`/accounts/${data.profile.id}`);
     },
   });
@@ -82,11 +95,15 @@ export function AccountFormPage() {
       login_method: form.login_method,
       account_notes: form.account_notes,
       platforms: editing ? [] : form.platforms,
-      category_ids: editing ? [] : form.category_ids,
+      category_ids: form.category_ids,
+      default_upload_interval_unit: form.default_upload_interval_unit,
+      default_upload_interval_value:
+        form.default_upload_interval_unit === "" ? 0 : form.default_upload_interval_value,
       archived: form.archived,
     };
     if (form.password) payload.password = form.password;
     if (form.credential_notes) payload.credential_notes = form.credential_notes;
+    if (avatarChanged) payload.avatar_media_id = avatarMediaID;
     save.mutate(payload);
   };
 
@@ -107,6 +124,15 @@ export function AccountFormPage() {
       </div>
       <Form className="hb-card" onSubmit={submit}>
         {error && <Alert variant="danger">{errorMessage(error.code, error.message)}</Alert>}
+        <AvatarInput
+          name={form.name}
+          valueUrl={avatarURL}
+          onChange={(mediaID) => {
+            setAvatarMediaID(mediaID);
+            setAvatarURL(mediaID ? `/api/v1/media/${mediaID}` : "");
+            setAvatarChanged(true);
+          }}
+        />
         <div className="hb-form-grid">
           <Form.Group controlId="account-name">
             <Form.Label>
@@ -215,25 +241,58 @@ export function AccountFormPage() {
           </p>
         )}
 
-        {!editing && (
-          <>
-            <h3 className="hb-subheading">
-              {intl.formatMessage({ id: "accounts.form.categories" })}
-            </h3>
-            <div className="hb-checkbox-grid">
-              {categoryList.map((category) => (
-                <Form.Check
-                  key={category.id}
-                  type="checkbox"
-                  id={`account-category-${category.id}`}
-                  checked={form.category_ids.includes(category.id)}
-                  onChange={() => toggle("category_ids", category.id)}
-                  label={category.name}
-                />
-              ))}
-            </div>
-          </>
-        )}
+        <h3 className="hb-subheading">
+          {intl.formatMessage({ id: "accounts.form.defaultInterval" })}
+        </h3>
+        <div className="hb-form-grid">
+          <Form.Group controlId="account-default-interval-unit">
+            <Form.Label>{intl.formatMessage({ id: "accounts.detail.interval" })}</Form.Label>
+            <Form.Select
+              value={form.default_upload_interval_unit}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  default_upload_interval_unit: event.target.value as "" | "days" | "months",
+                })
+              }
+            >
+              <option value="">{intl.formatMessage({ id: "settings.queue.inherit" })}</option>
+              <option value="days">{intl.formatMessage({ id: "settings.queue.days" })}</option>
+              <option value="months">{intl.formatMessage({ id: "settings.queue.months" })}</option>
+            </Form.Select>
+          </Form.Group>
+          {form.default_upload_interval_unit && (
+            <Form.Group controlId="account-default-interval-value">
+              <Form.Label>{intl.formatMessage({ id: "settings.queue.value" })}</Form.Label>
+              <Form.Control
+                type="number"
+                min={1}
+                max={365}
+                value={form.default_upload_interval_value}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    default_upload_interval_value: Number(event.target.value),
+                  })
+                }
+              />
+            </Form.Group>
+          )}
+        </div>
+
+        <h3 className="hb-subheading">{intl.formatMessage({ id: "accounts.form.categories" })}</h3>
+        <div className="hb-checkbox-grid">
+          {categoryList.map((category) => (
+            <Form.Check
+              key={category.id}
+              type="checkbox"
+              id={`account-category-${category.id}`}
+              checked={form.category_ids.includes(category.id)}
+              onChange={() => toggle("category_ids", category.id)}
+              label={category.name}
+            />
+          ))}
+        </div>
 
         {editing && (
           <Form.Check

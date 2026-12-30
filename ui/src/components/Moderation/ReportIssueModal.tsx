@@ -4,13 +4,14 @@ import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
-import type { ContentItem, Distribution } from "src/core/content";
+import type { Distribution } from "src/core/content";
 import { useErrorMessage } from "src/core/i18n";
 import type {
   ModerationCase,
   ModerationReasonCategory,
   ModerationTargetType,
 } from "src/core/moderation";
+import type { PaginationInfo } from "src/core/pagination";
 import type { DistributionDetail } from "src/core/publishing";
 import { localDateTimeToUtc } from "src/core/time";
 import { useTimeZone } from "src/core/timezone";
@@ -44,10 +45,15 @@ export function ReportIssueModal({
   const [evidenceNote, setEvidenceNote] = useState("");
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [distributionSearch, setDistributionSearch] = useState("");
+  const [distributionPage, setDistributionPage] = useState(1);
 
-  const contents = useQuery({
-    queryKey: ["contents"],
-    queryFn: () => apiFetch<{ contents: ContentItem[] }>("/api/v1/contents"),
+  const published = useQuery({
+    queryKey: ["published-distributions", distributionSearch, distributionPage],
+    queryFn: () =>
+      apiFetch<{ distributions: Distribution[]; pagination: PaginationInfo }>(
+        `/api/v1/distributions?query=${encodeURIComponent(distributionSearch.trim())}&page=${distributionPage}&page_size=10`,
+      ),
     enabled: !distributionId,
   });
   const categories = useQuery({
@@ -61,14 +67,7 @@ export function ReportIssueModal({
     enabled: Boolean(selectedDistributionID),
   });
 
-  const publishedDistributions = (contents.data?.contents ?? []).flatMap((content) =>
-    content.distributions
-      .filter((distribution) => distribution.status === "published")
-      .map((distribution) => ({
-        ...distribution,
-        contentTitle: content.title,
-      })),
-  );
+  const publishedDistributions = published.data?.distributions ?? [];
   const selectedDetail = detail.data;
   const dist = selectedDetail?.distribution;
   const snapshotMedia = selectedDetail?.publication_record?.snapshot_media ?? [];
@@ -183,25 +182,66 @@ export function ReportIssueModal({
                 {intl.formatMessage({ id: "moderation.form.source" })}
                 <RequiredMark />
               </Form.Label>
-              <Form.Select
-                value={selectedDistributionID}
+              <Form.Control
+                value={distributionSearch}
+                placeholder={intl.formatMessage({
+                  id: "moderation.form.searchDistribution",
+                })}
                 onChange={(event) => {
-                  setSelectedDistributionID(event.target.value);
-                  setSelectedTargets([]);
+                  setDistributionSearch(event.target.value);
+                  setDistributionPage(1);
                 }}
-                required
-              >
-                <option value="">
-                  {intl.formatMessage({ id: "moderation.form.selectDistribution" })}
-                </option>
+                className="mb-2"
+              />
+              <div className="hb-select-list">
                 {publishedDistributions.map((distribution) => (
-                  <option key={distribution.id} value={distribution.id}>
-                    {contentTitle(distribution)} · {distribution.platform} ·{" "}
-                    {distribution.account_handle || distribution.account_name}
-                  </option>
+                  <button
+                    key={distribution.id}
+                    type="button"
+                    className={`hb-select-list__item ${
+                      selectedDistributionID === distribution.id ? "is-active" : ""
+                    }`}
+                    onClick={() => {
+                      setSelectedDistributionID(distribution.id);
+                      setSelectedTargets([]);
+                    }}
+                  >
+                    <strong>
+                      {distribution.content_title || intl.formatMessage({ id: "content.untitled" })}
+                    </strong>
+                    <span className="hb-muted">
+                      {" "}
+                      · {distribution.platform} ·{" "}
+                      {distribution.account_handle || distribution.account_name}
+                    </span>
+                    <code className="ms-2">{distribution.public_code}</code>
+                  </button>
                 ))}
-              </Form.Select>
-              {!contents.isLoading && publishedDistributions.length === 0 && (
+              </div>
+              {published.data?.pagination && published.data.pagination.total_pages > 1 && (
+                <div className="hb-pagination">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={distributionPage <= 1}
+                    onClick={() => setDistributionPage((current) => current - 1)}
+                  >
+                    {intl.formatMessage({ id: "pagination.previous" })}
+                  </Button>
+                  <span className="hb-muted">
+                    {distributionPage}/{published.data.pagination.total_pages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={distributionPage >= published.data.pagination.total_pages}
+                    onClick={() => setDistributionPage((current) => current + 1)}
+                  >
+                    {intl.formatMessage({ id: "pagination.next" })}
+                  </Button>
+                </div>
+              )}
+              {!published.isLoading && publishedDistributions.length === 0 && (
                 <Form.Text>{intl.formatMessage({ id: "moderation.form.noPublished" })}</Form.Text>
               )}
             </Form.Group>
@@ -321,8 +361,4 @@ export function ReportIssueModal({
       </Form>
     </Modal>
   );
-}
-
-function contentTitle(distribution: Distribution & { contentTitle: string }): string {
-  return distribution.content_title || distribution.contentTitle;
 }

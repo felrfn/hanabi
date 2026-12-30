@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
+	"github.com/felrfn/hanabi/pkg/deletion"
 	"github.com/felrfn/hanabi/pkg/models"
 )
 
@@ -165,6 +167,17 @@ func (s *Store) UpdateModerationCategory(ctx context.Context, workspaceID, id, n
 	return requireOneRow(result)
 }
 
+func (s *Store) DeleteModerationCategory(ctx context.Context, workspaceID, id string) (deletion.Outcome, error) {
+	return s.deleteOrArchive(ctx, workspaceID, id, deleteSpec{
+		table:      "moderation_reason_categories",
+		archivable: true,
+		referenced: func(ctx context.Context, tx *sqlx.Tx) (bool, error) {
+			return existsTx(ctx, tx, `
+				SELECT EXISTS (SELECT 1 FROM moderation_cases WHERE reason_category_id = ?)`, id)
+		},
+	}, time.Now())
+}
+
 type ModerationFilter struct {
 	CaseID           string
 	Status           string
@@ -177,7 +190,17 @@ type ModerationFilter struct {
 	From             string
 	To               string
 	Query            string
+	Limit            int
+	Offset           int
 }
+
+const moderationCaseFrom = `
+	FROM moderation_cases c
+	JOIN moderation_reason_categories rc ON rc.id = c.reason_category_id
+	LEFT JOIN distributions d ON d.id = c.distribution_id
+	LEFT JOIN contents ct ON ct.id = d.content_id
+	LEFT JOIN content_variants v ON v.id = d.variant_id
+	LEFT JOIN social_accounts sa ON sa.id = COALESCE(c.social_account_id, d.social_account_id)`
 
 const moderationCaseSelect = `
 	SELECT c.id, c.case_type, c.status, c.reason_category_id, rc.name, c.notes,
@@ -186,19 +209,13 @@ const moderationCaseSelect = `
 	       COALESCE(d.content_id, ''), COALESCE(ct.title, ''),
 	       COALESCE(sa.platform, v.platform, ''), COALESCE(sa.handle, ''),
 	       COALESCE(sa.display_name, ''), COALESCE(c.resolved_at, ''),
-	       c.created_at, c.updated_at
-	FROM moderation_cases c
-	JOIN moderation_reason_categories rc ON rc.id = c.reason_category_id
-	LEFT JOIN distributions d ON d.id = c.distribution_id
-	LEFT JOIN contents ct ON ct.id = d.content_id
-	LEFT JOIN content_variants v ON v.id = d.variant_id
-	LEFT JOIN social_accounts sa ON sa.id = COALESCE(c.social_account_id, d.social_account_id)`
+	       c.created_at, c.updated_at` + moderationCaseFrom
 
-func (s *Store) ListModerationCases(ctx context.Context, workspaceID string, filter ModerationFilter) ([]models.ModerationCase, error) {
-	query := moderationCaseSelect + ` WHERE c.workspace_id = ?`
+func moderationCaseWhere(workspaceID string, filter ModerationFilter) (string, []any) {
+	where := ` WHERE c.workspace_id = ?`
 	args := []any{workspaceID}
 	add := func(clause string, values ...any) {
-		query += " AND " + clause
+		where += " AND " + clause
 		args = append(args, values...)
 	}
 	if filter.CaseID != "" {
@@ -239,8 +256,24 @@ func (s *Store) ListModerationCases(ctx context.Context, workspaceID string, fil
 			OR LOWER(COALESCE(sa.handle, '')) LIKE ? OR LOWER(COALESCE(sa.display_name, '')) LIKE ?)`,
 			like, like, like, like, like)
 	}
-	query += ` ORDER BY CASE c.status WHEN 'open' THEN 0 WHEN 'resolved' THEN 1 ELSE 2 END,
+	return where, args
+}
+
+func (s *Store) CountModerationCases(ctx context.Context, workspaceID string, filter ModerationFilter) (int, error) {
+	where, args := moderationCaseWhere(workspaceID, filter)
+	var total int
+	err := s.Read.GetContext(ctx, &total, `SELECT COUNT(*)`+moderationCaseFrom+where, args...)
+	return total, err
+}
+
+func (s *Store) ListModerationCases(ctx context.Context, workspaceID string, filter ModerationFilter) ([]models.ModerationCase, error) {
+	where, args := moderationCaseWhere(workspaceID, filter)
+	query := moderationCaseSelect + where + ` ORDER BY CASE c.status WHEN 'open' THEN 0 WHEN 'resolved' THEN 1 ELSE 2 END,
 		c.detected_at DESC, c.created_at DESC`
+	if filter.Limit > 0 {
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, filter.Limit, filter.Offset)
+	}
 	rows, err := s.Read.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -591,11 +624,11 @@ func (s *Store) GetLinkUsage(ctx context.Context, workspaceID, usageID string) (
 	return usage, err
 }
 
-func (s *Store) UpdateSocialAccountWithModeration(ctx context.Context, workspaceID, accountID, handle, displayName, platformStatus string, archived bool, intervalUnit string, intervalValue int, categoryIDs []string, moderation *ModerationCaseRecord, now time.Time) error {
-	return s.updateSocialAccount(ctx, workspaceID, accountID, handle, displayName, platformStatus, archived, intervalUnit, intervalValue, categoryIDs, moderation, now)
+func (s *Store) UpdateSocialAccountWithModeration(ctx context.Context, workspaceID, accountID, handle, displayName, platformStatus string, archived bool, intervalUnit string, intervalValue int, categoryIDs []string, categoriesOverridden bool, moderation *ModerationCaseRecord, now time.Time) error {
+	return s.updateSocialAccount(ctx, workspaceID, accountID, handle, displayName, platformStatus, archived, intervalUnit, intervalValue, categoryIDs, categoriesOverridden, moderation, now)
 }
 
-func (s *Store) updateSocialAccount(ctx context.Context, workspaceID, accountID, handle, displayName, platformStatus string, archived bool, intervalUnit string, intervalValue int, categoryIDs []string, moderation *ModerationCaseRecord, now time.Time) error {
+func (s *Store) updateSocialAccount(ctx context.Context, workspaceID, accountID, handle, displayName, platformStatus string, archived bool, intervalUnit string, intervalValue int, categoryIDs []string, categoriesOverridden bool, moderation *ModerationCaseRecord, now time.Time) error {
 	ts := now.UTC().Format(time.RFC3339Nano)
 	var archivedAt any
 	if archived {
@@ -615,9 +648,9 @@ func (s *Store) updateSocialAccount(ctx context.Context, workspaceID, accountID,
 	result, err := tx.ExecContext(ctx, `
 		UPDATE social_accounts
 		SET handle = ?, display_name = ?, platform_status = ?, archived_at = ?,
-		    upload_interval_unit = ?, upload_interval_value = ?, updated_at = ?
+		    upload_interval_unit = ?, upload_interval_value = ?, categories_overridden = ?, updated_at = ?
 		WHERE id = ? AND workspace_id = ?`,
-		handle, displayName, platformStatus, archivedAt, unit, value, ts, accountID, workspaceID)
+		handle, displayName, platformStatus, archivedAt, unit, value, boolInt(categoriesOverridden), ts, accountID, workspaceID)
 	if err != nil {
 		return err
 	}

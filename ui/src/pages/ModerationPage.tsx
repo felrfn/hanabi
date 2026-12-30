@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ChangeEvent, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
 import { ReportIssueModal } from "src/components/Moderation/ReportIssueModal";
+import { Pagination } from "src/components/Shared/Pagination/Pagination";
 import type { AccountProfile, Platform } from "src/core/accounts";
 import { ApiError, apiFetch } from "src/core/api";
 import { useErrorMessage, useLocale } from "src/core/i18n";
@@ -14,6 +15,7 @@ import type {
   ModerationReasonCategory,
   ModerationTargetType,
 } from "src/core/moderation";
+import type { PaginationInfo } from "src/core/pagination";
 import { formatDateTime, localDateTimeToUtc } from "src/core/time";
 import { useTimeZone } from "src/core/timezone";
 
@@ -32,6 +34,7 @@ export function ModerationPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
 
   const params = new URLSearchParams();
   if (status) params.set("status", status);
@@ -44,10 +47,23 @@ export function ModerationPage() {
   if (to) params.set("to", localDateTimeToUtc(`${to}T23:59:59`, timeZone));
   if (query.trim()) params.set("q", query.trim());
   const queryString = params.toString();
+  const listParams = new URLSearchParams(queryString);
+  listParams.set("page", String(page));
+  listParams.set("page_size", "20");
+
+  const updateFilter =
+    (setter: (value: string) => void) =>
+    (event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+      setter(event.target.value);
+      setPage(1);
+    };
 
   const cases = useQuery({
-    queryKey: ["moderation-cases", queryString],
-    queryFn: () => apiFetch<{ cases: ModerationCase[] }>(`/api/v1/moderation/cases?${queryString}`),
+    queryKey: ["moderation-cases", queryString, page],
+    queryFn: () =>
+      apiFetch<{ cases: ModerationCase[]; pagination: PaginationInfo }>(
+        `/api/v1/moderation/cases?${listParams.toString()}`,
+      ),
   });
   const categories = useQuery({
     queryKey: ["moderation-categories"],
@@ -83,6 +99,7 @@ export function ModerationPage() {
     setFrom("");
     setTo("");
     setQuery("");
+    setPage(1);
   };
   const hasFilters = Boolean(
     status ||
@@ -100,7 +117,6 @@ export function ModerationPage() {
     <div className="hb-page">
       <div className="hb-page__header">
         <div>
-          <h2>{intl.formatMessage({ id: "nav.moderation" })}</h2>
           <p className="hb-muted">{intl.formatMessage({ id: "moderation.description" })}</p>
         </div>
         <Button onClick={() => setShowReport(true)}>
@@ -112,7 +128,7 @@ export function ModerationPage() {
         <div className="hb-filter-grid">
           <Form.Group controlId="moderation-filter-status">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.status" })}</Form.Label>
-            <Form.Select value={status} onChange={(event) => setStatus(event.target.value)}>
+            <Form.Select value={status} onChange={updateFilter(setStatus)}>
               <option value="">{intl.formatMessage({ id: "moderation.filters.all" })}</option>
               <option value="open">{statusLabel("open")}</option>
               <option value="resolved">{statusLabel("resolved")}</option>
@@ -121,7 +137,7 @@ export function ModerationPage() {
           </Form.Group>
           <Form.Group controlId="moderation-filter-type">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.caseType" })}</Form.Label>
-            <Form.Select value={caseType} onChange={(event) => setCaseType(event.target.value)}>
+            <Form.Select value={caseType} onChange={updateFilter(setCaseType)}>
               <option value="">{intl.formatMessage({ id: "moderation.filters.all" })}</option>
               <option value="post_takedown">{caseTypeLabel("post_takedown")}</option>
               <option value="account_banned">{caseTypeLabel("account_banned")}</option>
@@ -131,7 +147,7 @@ export function ModerationPage() {
           </Form.Group>
           <Form.Group controlId="moderation-filter-target">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.targetType" })}</Form.Label>
-            <Form.Select value={targetType} onChange={(event) => setTargetType(event.target.value)}>
+            <Form.Select value={targetType} onChange={updateFilter(setTargetType)}>
               <option value="">{intl.formatMessage({ id: "moderation.filters.all" })}</option>
               {(["caption", "media", "comment", "link_usage", "account", "unknown"] as const).map(
                 (value) => (
@@ -144,10 +160,7 @@ export function ModerationPage() {
           </Form.Group>
           <Form.Group controlId="moderation-filter-reason">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.reason" })}</Form.Label>
-            <Form.Select
-              value={reasonCategoryID}
-              onChange={(event) => setReasonCategoryID(event.target.value)}
-            >
+            <Form.Select value={reasonCategoryID} onChange={updateFilter(setReasonCategoryID)}>
               <option value="">{intl.formatMessage({ id: "moderation.filters.all" })}</option>
               {(categories.data?.categories ?? []).map((category) => (
                 <option key={category.id} value={category.id}>
@@ -158,7 +171,7 @@ export function ModerationPage() {
           </Form.Group>
           <Form.Group controlId="moderation-filter-platform">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.platform" })}</Form.Label>
-            <Form.Select value={platform} onChange={(event) => setPlatform(event.target.value)}>
+            <Form.Select value={platform} onChange={updateFilter(setPlatform)}>
               <option value="">{intl.formatMessage({ id: "moderation.filters.all" })}</option>
               {(platforms.data?.platforms ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
@@ -169,7 +182,7 @@ export function ModerationPage() {
           </Form.Group>
           <Form.Group controlId="moderation-filter-account">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.account" })}</Form.Label>
-            <Form.Select value={accountID} onChange={(event) => setAccountID(event.target.value)}>
+            <Form.Select value={accountID} onChange={updateFilter(setAccountID)}>
               <option value="">{intl.formatMessage({ id: "moderation.filters.all" })}</option>
               {accounts.map((account) => (
                 <option key={account.id} value={account.id}>
@@ -181,22 +194,18 @@ export function ModerationPage() {
           </Form.Group>
           <Form.Group controlId="moderation-filter-from">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.from" })}</Form.Label>
-            <Form.Control
-              type="date"
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
+            <Form.Control type="date" value={from} onChange={updateFilter(setFrom)} />
           </Form.Group>
           <Form.Group controlId="moderation-filter-to">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.to" })}</Form.Label>
-            <Form.Control type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+            <Form.Control type="date" value={to} onChange={updateFilter(setTo)} />
           </Form.Group>
           <Form.Group controlId="moderation-filter-query" className="hb-filter-grid__wide">
             <Form.Label>{intl.formatMessage({ id: "moderation.filters.search" })}</Form.Label>
             <Form.Control
               value={query}
               placeholder={intl.formatMessage({ id: "moderation.filters.searchPlaceholder" })}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={updateFilter(setQuery)}
             />
           </Form.Group>
           {hasFilters && (
@@ -267,6 +276,13 @@ export function ModerationPage() {
             ))}
           </div>
         </section>
+      )}
+      {cases.data?.pagination && (
+        <Pagination
+          page={cases.data.pagination.page}
+          totalPages={cases.data.pagination.total_pages}
+          onChange={setPage}
+        />
       )}
 
       {showReport && <ReportIssueModal onClose={() => setShowReport(false)} />}

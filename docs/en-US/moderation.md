@@ -14,7 +14,7 @@ A moderation case records a problem on a published Distribution, a Comment, a Li
 
 Case status is separate from Distribution, Comment, and LinkUsage status. Recording a takedown keeps the Distribution `published` and leaves the existing PublicationRecord unchanged.
 
-Reason categories start with common defaults and can be added, renamed, or archived in Settings. Categories are never deleted permanently.
+Reason categories start with common defaults and can be added, renamed, archived, or deleted in Settings. Deleting a category that is still used by a moderation case archives it instead.
 
 ## Target snapshots
 

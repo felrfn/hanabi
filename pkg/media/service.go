@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -168,20 +169,36 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		return models.MediaAsset{}, fmt.Errorf("move upload: %w", err)
 	}
+	thumbnailRelative := ""
+	if strings.HasPrefix(mimeType, "video/") {
+		candidate := strings.TrimSuffix(relative, filepath.Ext(relative)) + ".thumb.jpg"
+		candidateFull := filepath.Join(mediaRoot, filepath.FromSlash(candidate))
+		if generateVideoThumbnail(ctx, finalPath, candidateFull) {
+			thumbnailRelative = candidate
+		}
+	}
 	id := uuid.NewString()
 	asset := sqlite.MediaRecord{
-		ID:           id,
-		WorkspaceID:  workspaceID,
-		RelativePath: relative,
-		OriginalName: filepath.Base(originalName),
-		MimeType:     mimeType,
-		SizeBytes:    size,
-		CreatedAt:    now,
-		CreatedBy:    actor,
+		ID:            id,
+		WorkspaceID:   workspaceID,
+		RelativePath:  relative,
+		ThumbnailPath: thumbnailRelative,
+		OriginalName:  filepath.Base(originalName),
+		MimeType:      mimeType,
+		SizeBytes:     size,
+		CreatedAt:     now,
+		CreatedBy:     actor,
 	}
 	if err := s.store.CreateMediaAsset(ctx, asset); err != nil {
 		_ = os.Remove(finalPath)
+		if thumbnailRelative != "" {
+			_ = os.Remove(filepath.Join(mediaRoot, filepath.FromSlash(thumbnailRelative)))
+		}
 		return models.MediaAsset{}, err
+	}
+	thumbnailURL := ""
+	if thumbnailRelative != "" {
+		thumbnailURL = "/api/v1/media/" + id + "/thumbnail"
 	}
 	return models.MediaAsset{
 		ID:           id,
@@ -189,7 +206,40 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 		MimeType:     mimeType,
 		SizeBytes:    size,
 		URL:          "/api/v1/media/" + id,
+		ThumbnailURL: thumbnailURL,
 	}, nil
+}
+
+func generateVideoThumbnail(ctx context.Context, inputPath, outputPath string) bool {
+	thumbCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(thumbCtx, "ffmpeg", "-y", "-loglevel", "error",
+		"-ss", "0", "-i", inputPath, "-frames:v", "1",
+		"-vf", "scale='min(720,iw)':-2", outputPath)
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(outputPath)
+		return false
+	}
+	info, err := os.Stat(outputPath)
+	return err == nil && info.Size() > 0
+}
+
+func (s *Service) OpenThumbnail(ctx context.Context, workspaceID, mediaID, mediaRoot string) (string, string, error) {
+	rec, err := s.store.GetMediaRecord(ctx, workspaceID, mediaID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return "", "", invalid("not_found", "media not found")
+		}
+		return "", "", err
+	}
+	if rec.ThumbnailPath == "" {
+		return "", "", invalid("not_found", "thumbnail not found")
+	}
+	full := filepath.Join(mediaRoot, filepath.FromSlash(rec.ThumbnailPath))
+	if _, err := os.Stat(full); err != nil {
+		return "", "", invalid("not_found", "thumbnail file not found")
+	}
+	return full, "image/jpeg", nil
 }
 
 func (s *Service) Open(ctx context.Context, workspaceID, mediaID, mediaRoot string) (string, string, error) {

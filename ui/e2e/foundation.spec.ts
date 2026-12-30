@@ -95,7 +95,7 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByLabel(/Core Group/).check();
   await page.getByRole("button", { name: /Add selected/ }).click();
   await expect(page.getByText("Launch Content")).toBeVisible();
-  await expect(page.getByText("queued")).toBeVisible();
+  await expect(page.getByText("Plan", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(/\/distributions\/[^/]+$/);
 
@@ -165,6 +165,31 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".hb-badge--banned").first()).toBeVisible();
   await expect(page.getByRole("link", { name: /Account banned/ }).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Links" }).click();
+  const linkCard = page.locator(".hb-card").filter({ hasText: "Product page" });
+  await expect(linkCard).toBeVisible();
+  await linkCard.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByText("Archived.", { exact: true })).toBeVisible();
+  await expect(page.locator(".hb-card").filter({ hasText: "Product page" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Archive" }).click();
+  await expect(page).toHaveURL(/\/archive$/);
+  const archivedLinkRow = page.locator(".hb-list__row").filter({ hasText: "Product page" });
+  await expect(archivedLinkRow).toBeVisible();
+  await archivedLinkRow.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored.", { exact: true })).toBeVisible();
+  await expect(page.locator(".hb-list__row").filter({ hasText: "Product page" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Links" }).click();
+  const restoredLinkCard = page.locator(".hb-card").filter({ hasText: "Product page" });
+  await expect(restoredLinkCard).toBeVisible();
+  await restoredLinkCard.getByRole("button", { name: "Delete" }).click();
+  await expect(
+    page.getByText("Archived because it is still in use.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".hb-card").filter({ hasText: "Product page" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Archive" }).click();
+  await expect(page.locator(".hb-list__row").filter({ hasText: "Product page" })).toBeVisible();
 
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);

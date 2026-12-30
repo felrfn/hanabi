@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"github.com/felrfn/hanabi/pkg/deletion"
 )
 
 type ErrorBody struct {
@@ -41,4 +43,8 @@ func decodeJSON(r *http.Request, dest any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dest)
+}
+
+func writeDeletionOutcome(w http.ResponseWriter, outcome deletion.Outcome) {
+	writeJSON(w, http.StatusOK, map[string]any{"outcome": outcome})
 }

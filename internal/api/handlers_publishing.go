@@ -64,11 +64,12 @@ func (s *Server) handleDeleteLink(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireCSRF(w, r, sess) {
 		return
 	}
-	if err := s.publishing.DeleteLink(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "linkID")); err != nil {
+	outcome, err := s.publishing.DeleteLink(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "linkID"))
+	if err != nil {
 		writePublishingError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+	writeDeletionOutcome(w, outcome)
 }
 
 func (s *Server) handleGetDistribution(w http.ResponseWriter, r *http.Request) {
@@ -162,11 +163,12 @@ func (s *Server) handleDeleteComment(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireCSRF(w, r, sess) {
 		return
 	}
-	if err := s.publishing.DeleteComment(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "commentID")); err != nil {
+	outcome, err := s.publishing.DeleteComment(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "commentID"))
+	if err != nil {
 		writePublishingError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+	writeDeletionOutcome(w, outcome)
 }
 
 func (s *Server) handleReorderComments(w http.ResponseWriter, r *http.Request) {
@@ -253,12 +255,13 @@ func (s *Server) handlePublicationHistory(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	items, err := s.publishing.PublicationHistory(r.Context(), admin.WorkspaceID)
+	page, pageSize, _ := parsePagination(r, 20)
+	items, pagination, err := s.publishing.PublicationHistoryPage(r.Context(), admin.WorkspaceID, page, pageSize)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load publication history")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "pagination": pagination})
 }
 
 func (s *Server) handleActivityHistory(w http.ResponseWriter, r *http.Request) {
@@ -266,12 +269,13 @@ func (s *Server) handleActivityHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := s.publishing.ActivityHistory(r.Context(), admin.WorkspaceID, 100)
+	page, pageSize, _ := parsePagination(r, 30)
+	items, pagination, err := s.publishing.ActivityHistoryPage(r.Context(), admin.WorkspaceID, page, pageSize)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load activity history")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "pagination": pagination})
 }
 
 func writePublishingError(w http.ResponseWriter, err error) {

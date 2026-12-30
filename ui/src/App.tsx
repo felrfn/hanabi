@@ -8,6 +8,7 @@ import { AppShell } from "src/layouts/AppShell";
 import { AccountDetailPage } from "src/pages/AccountDetailPage";
 import { AccountFormPage } from "src/pages/AccountFormPage";
 import { AccountsPage } from "src/pages/AccountsPage";
+import { ArchivePage } from "src/pages/ArchivePage";
 import { CalendarPage } from "src/pages/CalendarPage";
 import { ContentDetailPage } from "src/pages/ContentDetailPage";
 import { ContentFormPage } from "src/pages/ContentFormPage";
@@ -69,6 +70,7 @@ export function App() {
                       element={<ReplacementPage />}
                     />
                     <Route path="history" element={<HistoryPage />} />
+                    <Route path="archive" element={<ArchivePage />} />
                     <Route
                       path="distributions/:distributionId"
                       element={<DistributionDetailPage />}

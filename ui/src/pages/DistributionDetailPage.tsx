@@ -10,6 +10,7 @@ import { CopyButton } from "src/components/Shared/CopyButton";
 import { MediaPreview } from "src/components/Shared/MediaPreview";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { type ContentItem, type MediaAsset, mediaAssets } from "src/core/content";
+import { type DeleteResult, deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage, useLocale } from "src/core/i18n";
 import type { Comment, DistributionDetail, Link as LinkModel } from "src/core/publishing";
 import { formatDateTime, localDateTimeToUtc } from "src/core/time";
@@ -23,6 +24,7 @@ export function DistributionDetailPage() {
   const queryClient = useQueryClient();
   const { distributionId } = useParams();
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [commentModal, setCommentModal] = useState<{ comment: Comment | null } | null>(null);
   const [publishModal, setPublishModal] = useState(false);
   const [reportModal, setReportModal] = useState(false);
@@ -53,10 +55,30 @@ export function DistributionDetailPage() {
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     await queryClient.invalidateQueries({ queryKey: ["history"] });
     await queryClient.invalidateQueries({ queryKey: ["calendar"] });
+    await queryClient.invalidateQueries({ queryKey: ["archive"] });
   };
   const deleteComment = useMutation({
-    mutationFn: (id: string) => apiJSON(`/api/v1/comments/${id}`, "DELETE", undefined),
-    onSuccess: refresh,
+    mutationFn: (id: string) =>
+      apiFetch<DeleteResult>(`/api/v1/comments/${id}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      setError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await refresh();
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const archiveComment = useMutation({
+    mutationFn: (id: string) => apiJSON(`/api/v1/comments/${id}`, "PATCH", { archived: true }),
+    onSuccess: async () => {
+      setError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await refresh();
+    },
     onError: (err) =>
       setError(
         err instanceof ApiError
@@ -153,6 +175,11 @@ export function DistributionDetailPage() {
         </div>
       </div>
 
+      {notice && (
+        <Alert variant="success" dismissible onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
       {error && (
         <Alert variant="danger" dismissible onClose={() => setError("")}>
           {error}
@@ -237,7 +264,15 @@ export function DistributionDetailPage() {
             {distribution.planned_date || intl.formatMessage({ id: "content.noDate" })}
           </span>
         </div>
-        <h3>{intl.formatMessage({ id: "distribution.caption" })}</h3>
+        <div className="hb-card__title-row">
+          <h3>{intl.formatMessage({ id: "distribution.caption" })}</h3>
+          {caption && (
+            <CopyButton
+              value={caption}
+              label={intl.formatMessage({ id: "distribution.copyCaption" })}
+            />
+          )}
+        </div>
         <p className="hb-pre-line">{caption || "—"}</p>
         <h3>{intl.formatMessage({ id: "distribution.media" })}</h3>
         <div className="hb-media-gallery">
@@ -300,6 +335,11 @@ export function DistributionDetailPage() {
                         {intl.formatMessage({ id: "moderation.badge.deleted" })}
                       </span>
                     )}
+                    {comment.overridden && (
+                      <span className="hb-badge hb-badge--warning">
+                        {intl.formatMessage({ id: "distribution.overriddenComment" })}
+                      </span>
+                    )}
                     <span className="hb-muted">#{comment.position}</span>
                   </div>
                   <div className="hb-actions">
@@ -323,7 +363,15 @@ export function DistributionDetailPage() {
                     </Button>
                   </div>
                 </div>
-                <p className="hb-pre-line">{comment.body || "—"}</p>
+                <div className="hb-card__title-row">
+                  <p className="hb-pre-line mb-0">{comment.body || "—"}</p>
+                  {comment.body && (
+                    <CopyButton
+                      value={comment.body}
+                      label={intl.formatMessage({ id: "distribution.copyComment" })}
+                    />
+                  )}
+                </div>
                 {comment.media.length > 0 && (
                   <div className="hb-media-gallery">
                     {comment.media.map((item) => (
@@ -404,7 +452,16 @@ export function DistributionDetailPage() {
                   </Button>
                   <Button
                     size="sm"
+                    variant="secondary"
+                    disabled={archiveComment.isPending}
+                    onClick={() => archiveComment.mutate(comment.id)}
+                  >
+                    {intl.formatMessage({ id: "common.archive" })}
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="danger"
+                    disabled={deleteComment.isPending}
                     onClick={() => deleteComment.mutate(comment.id)}
                   >
                     {intl.formatMessage({ id: "common.delete" })}

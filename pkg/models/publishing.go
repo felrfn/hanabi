@@ -27,6 +27,9 @@ type Comment struct {
 	Body              string      `json:"body"`
 	Position          int         `json:"position"`
 	Status            string      `json:"status"`
+	Archived          bool        `json:"archived"`
+	SourceCommentID   string      `json:"source_comment_id,omitempty"`
+	Overridden        bool        `json:"overridden,omitempty"`
 	ReplacesCommentID string      `json:"replaces_comment_id,omitempty"`
 	Media             []MediaItem `json:"media"`
 	Links             []LinkUsage `json:"links"`

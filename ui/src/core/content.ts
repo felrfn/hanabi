@@ -4,6 +4,7 @@ export type MediaAsset = {
   mime_type: string;
   size_bytes: number;
   url: string;
+  thumbnail_url?: string;
 };
 
 export type MediaItem = {
@@ -27,6 +28,7 @@ export type Distribution = {
   account_handle: string;
   account_name: string;
   status: "draft" | "queued" | "published" | "cancelled";
+  stage: "plan" | "cart" | "posted" | "skipped";
   queue_position: number;
   planned_date: string;
   caption_override?: string;
@@ -37,6 +39,7 @@ export type Distribution = {
   updated_at?: string;
   media?: MediaItem[];
   replaces_distribution_id?: string;
+  target_group_names?: string[];
 };
 
 export type ContentItem = {
@@ -47,6 +50,7 @@ export type ContentItem = {
   media: MediaItem[];
   variants: ContentVariant[];
   distributions: Distribution[];
+  comments: ContentComment[];
   public_code: string;
   created_at: string;
   updated_at: string;
@@ -54,6 +58,15 @@ export type ContentItem = {
 
 import type { ModerationCase } from "./moderation";
 import type { Comment, LinkUsage } from "./publishing";
+
+export type ContentComment = {
+  id: string;
+  content_id: string;
+  body: string;
+  position: number;
+  media: MediaItem[];
+  links: LinkUsage[];
+};
 
 export type DashboardData = {
   ready: Distribution[];

@@ -74,17 +74,52 @@ func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, path)
 }
 
+func (s *Server) handleServeMediaThumbnail(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load media settings")
+		return
+	}
+	path, mimeType, err := s.media.OpenThumbnail(r.Context(), admin.WorkspaceID, chi.URLParam(r, "mediaID"), settings.MediaRoot)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "thumbnail not found")
+		return
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeFile(w, r, path)
+}
+
 func (s *Server) handleListContents(w http.ResponseWriter, r *http.Request) {
 	_, admin, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
-	items, err := s.content.ListContents(r.Context(), admin.WorkspaceID)
+	page, pageSize, _ := parsePagination(r, 24)
+	items, pagination, err := s.content.ListContentsPage(r.Context(), admin.WorkspaceID, r.URL.Query().Get("stage"), page, pageSize)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load content")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"contents": items})
+	writeJSON(w, http.StatusOK, map[string]any{"contents": items, "pagination": pagination})
+}
+
+func (s *Server) handleSearchDistributions(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	page, pageSize, _ := parsePagination(r, 20)
+	items, pagination, err := s.content.SearchPublishedDistributions(r.Context(), admin.WorkspaceID, r.URL.Query().Get("query"), page, pageSize)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to search distributions")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"distributions": items, "pagination": pagination})
 }
 
 func (s *Server) handleCreateContent(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +164,57 @@ func (s *Server) handleUpdateContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := s.content.UpdateContent(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "contentID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"content": item})
+}
+
+func (s *Server) handleCreateContentComment(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.ContentCommentInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	item, err := s.content.CreateContentComment(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "contentID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"content": item})
+}
+
+func (s *Server) handleUpdateContentComment(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req content.ContentCommentInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	item, err := s.content.UpdateContentComment(r.Context(), admin.WorkspaceID, admin.Username,
+		chi.URLParam(r, "contentID"), chi.URLParam(r, "commentID"), req)
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"content": item})
+}
+
+func (s *Server) handleDeleteContentComment(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	item, err := s.content.DeleteContentComment(r.Context(), admin.WorkspaceID, admin.Username,
+		chi.URLParam(r, "contentID"), chi.URLParam(r, "commentID"))
 	if err != nil {
 		writeContentError(w, err)
 		return

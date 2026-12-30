@@ -23,7 +23,7 @@ RUN CGO_ENABLED=1 go build -tags embedui \
     -o /out/hanabi ./cmd/hanabi
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates sqlite tzdata wget \
+RUN apk add --no-cache ca-certificates sqlite tzdata wget ffmpeg \
     && adduser -D -u 10001 hanabi \
     && mkdir -p /var/lib/hanabi /etc/hanabi \
     && chown -R hanabi:hanabi /var/lib/hanabi /etc/hanabi \

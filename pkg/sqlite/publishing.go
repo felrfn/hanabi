@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
+	"github.com/felrfn/hanabi/pkg/deletion"
 	"github.com/felrfn/hanabi/pkg/models"
 )
 
@@ -67,20 +69,14 @@ func (s *Store) UpdateLink(ctx context.Context, workspaceID, linkID, name, url, 
 	return requireOneRow(result)
 }
 
-func (s *Store) DeleteLink(ctx context.Context, workspaceID, linkID string) error {
-	result, err := s.Write.ExecContext(ctx, `DELETE FROM links WHERE id = ? AND workspace_id = ?`, linkID, workspaceID)
-	if err != nil {
-		return err
-	}
-	return requireOneRow(result)
-}
-
-func (s *Store) LinkUsageCount(ctx context.Context, workspaceID, linkID string) (int, error) {
-	var count int
-	err := s.Read.GetContext(ctx, &count, `
-		SELECT COUNT(*) FROM link_usages lu JOIN comments c ON c.id = lu.comment_id
-		WHERE lu.link_id = ? AND c.workspace_id = ?`, linkID, workspaceID)
-	return count, err
+func (s *Store) DeleteLink(ctx context.Context, workspaceID, linkID string) (deletion.Outcome, error) {
+	return s.deleteOrArchive(ctx, workspaceID, linkID, deleteSpec{
+		table:      "links",
+		archivable: true,
+		referenced: func(ctx context.Context, tx *sqlx.Tx) (bool, error) {
+			return existsTx(ctx, tx, `SELECT EXISTS (SELECT 1 FROM link_usages WHERE link_id = ?)`, linkID)
+		},
+	}, time.Now())
 }
 
 func (s *Store) commentLinks(ctx context.Context, commentID string) ([]models.LinkUsage, error) {
@@ -105,17 +101,20 @@ func (s *Store) commentLinks(ctx context.Context, commentID string) ([]models.Li
 
 func (s *Store) GetComment(ctx context.Context, workspaceID, commentID string) (models.Comment, error) {
 	var c models.Comment
+	var archived int
 	err := s.Read.QueryRowContext(ctx, `
-		SELECT id, distribution_id, body, position, status, COALESCE(replaces_comment_id, '')
+		SELECT id, distribution_id, body, position, status, COALESCE(replaces_comment_id, ''),
+		       archived_at IS NOT NULL, COALESCE(source_comment_id, ''), overridden
 		FROM comments
 		WHERE id = ? AND workspace_id = ?`, commentID, workspaceID).
-		Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status, &c.ReplacesCommentID)
+		Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status, &c.ReplacesCommentID, &archived, &c.SourceCommentID, &c.Overridden)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
 	if err != nil {
 		return c, err
 	}
+	c.Archived = archived == 1
 	c.Media, err = s.mediaItems(ctx, "comment_media_items", "comment_id", c.ID)
 	if err != nil {
 		return c, err
@@ -126,9 +125,11 @@ func (s *Store) GetComment(ctx context.Context, workspaceID, commentID string) (
 
 func (s *Store) ListComments(ctx context.Context, workspaceID, distributionID string) ([]models.Comment, error) {
 	rows, err := s.Read.QueryContext(ctx, `
-		SELECT id, distribution_id, body, position, status, COALESCE(replaces_comment_id, '')
+		SELECT id, distribution_id, body, position, status, COALESCE(replaces_comment_id, ''),
+		       archived_at IS NOT NULL, COALESCE(source_comment_id, ''), overridden
 		FROM comments
-		WHERE workspace_id = ? AND distribution_id = ? ORDER BY position, created_at`, workspaceID, distributionID)
+		WHERE workspace_id = ? AND distribution_id = ? AND archived_at IS NULL
+		ORDER BY position, created_at`, workspaceID, distributionID)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +137,11 @@ func (s *Store) ListComments(ctx context.Context, workspaceID, distributionID st
 	comments := make([]models.Comment, 0)
 	for rows.Next() {
 		var c models.Comment
-		if err := rows.Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status, &c.ReplacesCommentID); err != nil {
+		var archived int
+		if err := rows.Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status, &c.ReplacesCommentID, &archived, &c.SourceCommentID, &c.Overridden); err != nil {
 			return nil, err
 		}
+		c.Archived = archived == 1
 		comments = append(comments, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -157,6 +160,38 @@ func (s *Store) ListComments(ctx context.Context, workspaceID, distributionID st
 		comments[i].Links = links
 	}
 	return comments, nil
+}
+
+func (s *Store) ListArchivedComments(ctx context.Context, workspaceID string) ([]models.Comment, error) {
+	rows, err := s.Read.QueryContext(ctx, `
+		SELECT c.id, c.distribution_id, c.body, c.position, c.status,
+		       COALESCE(c.replaces_comment_id, ''), c.archived_at IS NOT NULL,
+		       ct.title, v.platform, sa.handle
+		FROM comments c
+		JOIN distributions d ON d.id = c.distribution_id
+		JOIN contents ct ON ct.id = d.content_id
+		JOIN content_variants v ON v.id = d.variant_id
+		JOIN social_accounts sa ON sa.id = d.social_account_id
+		WHERE c.workspace_id = ? AND c.archived_at IS NOT NULL
+		ORDER BY c.updated_at DESC, c.id`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.Comment, 0)
+	for rows.Next() {
+		var c models.Comment
+		var archived int
+		if err := rows.Scan(&c.ID, &c.DistributionID, &c.Body, &c.Position, &c.Status,
+			&c.ReplacesCommentID, &archived, &c.ContentTitle, &c.Platform, &c.AccountHandle); err != nil {
+			return nil, err
+		}
+		c.Archived = archived == 1
+		c.Media = make([]models.MediaItem, 0)
+		c.Links = make([]models.LinkUsage, 0)
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) NextCommentPosition(ctx context.Context, distributionID string) (int, error) {
@@ -265,7 +300,7 @@ func (s *Store) CreateComment(ctx context.Context, workspaceID, distributionID, 
 	return tx.Commit()
 }
 
-func (s *Store) UpdateComment(ctx context.Context, workspaceID, commentID string, body *string, mediaIDs *[]string, linkIDs *[]string, status *string, now time.Time) error {
+func (s *Store) UpdateComment(ctx context.Context, workspaceID, commentID string, body *string, mediaIDs *[]string, linkIDs *[]string, status *string, archived *bool, overridden bool, now time.Time) error {
 	ts := now.UTC().Format(time.RFC3339Nano)
 	tx, err := s.Write.BeginTxx(ctx, nil)
 	if err != nil {
@@ -299,18 +334,52 @@ func (s *Store) UpdateComment(ctx context.Context, workspaceID, commentID string
 			return err
 		}
 	}
+	if overridden {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE comments SET overridden = 1, updated_at = ? WHERE id = ?`, ts, commentID); err != nil {
+			return err
+		}
+	}
+	if archived != nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE comments
+			SET archived_at = CASE WHEN ? = 1 THEN COALESCE(archived_at, ?) ELSE NULL END,
+			    updated_at = ?
+			WHERE id = ?`, boolInt(*archived), ts, ts, commentID); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE comments SET updated_at = ? WHERE id = ?`, ts, commentID); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *Store) DeleteComment(ctx context.Context, workspaceID, commentID string) error {
-	result, err := s.Write.ExecContext(ctx, `DELETE FROM comments WHERE id = ? AND workspace_id = ?`, commentID, workspaceID)
-	if err != nil {
-		return err
+func (s *Store) DeleteComment(ctx context.Context, workspaceID, commentID string) (deletion.Outcome, error) {
+	return s.deleteOrArchive(ctx, workspaceID, commentID, deleteSpec{
+		table:      "comments",
+		archivable: true,
+		referenced: func(ctx context.Context, tx *sqlx.Tx) (bool, error) {
+			return existsTx(ctx, tx, `
+				SELECT EXISTS (
+					SELECT 1 FROM comments WHERE replaces_comment_id = ?
+					UNION ALL
+					SELECT 1 FROM moderation_targets
+					WHERE target_type = 'comment' AND entity_id = ?
+					UNION ALL
+					SELECT 1 FROM moderation_targets
+					WHERE target_type = 'link_usage'
+					  AND entity_id IN (SELECT id FROM link_usages WHERE comment_id = ?)
+				)`, commentID, commentID, commentID)
+		},
+	}, time.Now())
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
 	}
-	return requireOneRow(result)
+	return 0
 }
 
 func (s *Store) ReorderComments(ctx context.Context, workspaceID, distributionID string, orderedIDs []string, now time.Time) error {
@@ -319,7 +388,7 @@ func (s *Store) ReorderComments(ctx context.Context, workspaceID, distributionID
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM comments WHERE workspace_id = ? AND distribution_id = ?`, workspaceID, distributionID)
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM comments WHERE workspace_id = ? AND distribution_id = ? AND archived_at IS NULL`, workspaceID, distributionID)
 	if err != nil {
 		return err
 	}
@@ -354,7 +423,7 @@ func (s *Store) UpdateLinkUsage(ctx context.Context, workspaceID, usageID, statu
 	ts := now.UTC().Format(time.RFC3339Nano)
 	result, err := s.Write.ExecContext(ctx, `
 		UPDATE link_usages SET status = ?, updated_at = ?
-		WHERE id = ? AND comment_id IN (SELECT id FROM comments WHERE workspace_id = ?)`,
+		WHERE id = ? AND comment_id IN (SELECT id FROM comments WHERE workspace_id = ? AND archived_at IS NULL)`,
 		status, ts, usageID, workspaceID)
 	if err != nil {
 		return err
@@ -384,7 +453,7 @@ func (s *Store) CreatePublicationRecord(ctx context.Context, workspaceID string,
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE distributions SET status = 'published', queue_position = 0, updated_at = ?
+		UPDATE distributions SET status = 'published', stage = 'posted', queue_position = 0, updated_at = ?
 		WHERE id = ? AND workspace_id = ?`, ts, rec.DistributionID, workspaceID); err != nil {
 		return err
 	}
@@ -458,49 +527,76 @@ func decodeMediaItems(raw string) []models.MediaItem {
 }
 
 func (s *Store) ListPublicationHistory(ctx context.Context, workspaceID string) ([]models.PublicationHistoryItem, error) {
-	rows, err := s.Read.QueryContext(ctx, `
+	items, _, err := s.ListPublicationHistoryPage(ctx, workspaceID, 0, 0)
+	return items, err
+}
+
+func (s *Store) ListPublicationHistoryPage(ctx context.Context, workspaceID string, limit, offset int) ([]models.PublicationHistoryItem, int, error) {
+	var total int
+	if err := s.Read.GetContext(ctx, &total, `
+		SELECT COUNT(*) FROM publication_records pr
+		JOIN distributions d ON d.id = pr.distribution_id
+		WHERE d.workspace_id = ?`, workspaceID); err != nil {
+		return nil, 0, err
+	}
+	query := `
 		SELECT pr.id, pr.published_at, pr.url, pr.note, c.title, v.platform, sa.handle, d.id
 		FROM publication_records pr
 		JOIN distributions d ON d.id = pr.distribution_id
 		JOIN contents c ON c.id = d.content_id
 		JOIN content_variants v ON v.id = d.variant_id
 		JOIN social_accounts sa ON sa.id = d.social_account_id
-		WHERE d.workspace_id = ? ORDER BY pr.published_at DESC, pr.created_at DESC`, workspaceID)
+		WHERE d.workspace_id = ? ORDER BY pr.published_at DESC, pr.created_at DESC`
+	args := []any{workspaceID}
+	if limit > 0 {
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, limit, offset)
+	}
+	rows, err := s.Read.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := make([]models.PublicationHistoryItem, 0)
 	for rows.Next() {
 		var item models.PublicationHistoryItem
 		if err := rows.Scan(&item.ID, &item.PublishedAt, &item.URL, &item.Note, &item.ContentTitle, &item.Platform, &item.AccountHandle, &item.DistributionID); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (s *Store) ListActivity(ctx context.Context, workspaceID string, limit int) ([]models.ActivityLogItem, error) {
+	items, _, err := s.ListActivityPage(ctx, workspaceID, limit, 0)
+	return items, err
+}
+
+func (s *Store) ListActivityPage(ctx context.Context, workspaceID string, limit, offset int) ([]models.ActivityLogItem, int, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
+	var total int
+	if err := s.Read.GetContext(ctx, &total, `SELECT COUNT(*) FROM activity_logs WHERE workspace_id = ?`, workspaceID); err != nil {
+		return nil, 0, err
+	}
 	rows, err := s.Read.QueryContext(ctx, `
 		SELECT id, actor, action, entity_type, COALESCE(entity_id, ''), created_at
-		FROM activity_logs WHERE workspace_id = ? ORDER BY id DESC LIMIT ?`, workspaceID, limit)
+		FROM activity_logs WHERE workspace_id = ? ORDER BY id DESC LIMIT ? OFFSET ?`, workspaceID, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := make([]models.ActivityLogItem, 0)
 	for rows.Next() {
 		var item models.ActivityLogItem
 		if err := rows.Scan(&item.ID, &item.Actor, &item.Action, &item.EntityType, &item.EntityID, &item.CreatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (s *Store) PendingComments(ctx context.Context, workspaceID string) ([]models.Comment, error) {
@@ -511,7 +607,7 @@ func (s *Store) PendingComments(ctx context.Context, workspaceID string) ([]mode
 		JOIN contents ct ON ct.id = d.content_id
 		JOIN content_variants v ON v.id = d.variant_id
 		JOIN social_accounts sa ON sa.id = d.social_account_id
-		WHERE c.workspace_id = ? AND c.status = 'pending' AND d.status = 'published'
+		WHERE c.workspace_id = ? AND c.status = 'pending' AND c.archived_at IS NULL AND d.status = 'published'
 		ORDER BY d.updated_at DESC LIMIT 50`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -541,7 +637,7 @@ func (s *Store) LinksToCheck(ctx context.Context, workspaceID string) ([]models.
 		JOIN contents ct ON ct.id = d.content_id
 		JOIN content_variants v ON v.id = d.variant_id
 		JOIN social_accounts sa ON sa.id = d.social_account_id
-		WHERE c.workspace_id = ? AND d.status = 'published'
+		WHERE c.workspace_id = ? AND c.archived_at IS NULL AND d.status = 'published'
 		  AND lu.status IN ('planned', 'missing', 'failed_verification')
 		ORDER BY d.updated_at DESC LIMIT 50`, workspaceID)
 	if err != nil {
@@ -566,7 +662,7 @@ func (s *Store) PublicLinksForDistribution(ctx context.Context, workspaceID, dis
 		FROM link_usages lu
 		JOIN comments c ON c.id = lu.comment_id
 		JOIN links l ON l.id = lu.link_id
-		WHERE c.workspace_id = ? AND c.distribution_id = ?
+		WHERE c.workspace_id = ? AND c.distribution_id = ? AND c.archived_at IS NULL
 		ORDER BY c.position, lu.created_at, lu.id`, workspaceID, distributionID)
 	if err != nil {
 		return nil, err
@@ -590,7 +686,7 @@ func (s *Store) PublicLinksForContent(ctx context.Context, workspaceID, contentI
 		JOIN comments c ON c.id = lu.comment_id
 		JOIN links l ON l.id = lu.link_id
 		JOIN distributions d ON d.id = c.distribution_id
-		WHERE c.workspace_id = ? AND d.content_id = ? AND d.status = 'published'
+		WHERE c.workspace_id = ? AND c.archived_at IS NULL AND d.content_id = ? AND d.status = 'published'
 		ORDER BY d.created_at, c.position, lu.created_at, lu.id`, workspaceID, contentID)
 	if err != nil {
 		return nil, err

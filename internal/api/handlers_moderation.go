@@ -64,23 +64,37 @@ func (s *Server) handleUpdateModerationCategory(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
 }
 
+func (s *Server) handleDeleteModerationCategory(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	outcome, err := s.moderation.DeleteCategory(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "categoryID"))
+	if err != nil {
+		writeModerationError(w, err)
+		return
+	}
+	writeDeletionOutcome(w, outcome)
+}
+
 func (s *Server) handleListModerationCases(w http.ResponseWriter, r *http.Request) {
 	_, admin, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
 	query := r.URL.Query()
-	items, err := s.moderation.ListCases(r.Context(), admin.WorkspaceID, moderation.CaseFilter{
+	page, pageSize, _ := parsePagination(r, 20)
+	items, pagination, err := s.moderation.ListCasesPage(r.Context(), admin.WorkspaceID, moderation.CaseFilter{
 		Status: query.Get("status"), CaseType: query.Get("case_type"),
 		TargetType: query.Get("target_type"), ReasonCategoryID: query.Get("reason_category_id"),
 		Platform: query.Get("platform"), AccountID: query.Get("account_id"),
 		From: query.Get("from"), To: query.Get("to"), Query: query.Get("q"),
-	})
+	}, page, pageSize)
 	if err != nil {
 		writeModerationError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"cases": items})
+	writeJSON(w, http.StatusOK, map[string]any{"cases": items, "pagination": pagination})
 }
 
 func (s *Server) handleCreateModerationCase(w http.ResponseWriter, r *http.Request) {

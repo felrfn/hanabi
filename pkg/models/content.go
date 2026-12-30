@@ -6,6 +6,7 @@ type MediaAsset struct {
 	MimeType     string `json:"mime_type"`
 	SizeBytes    int64  `json:"size_bytes"`
 	URL          string `json:"url"`
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
 }
 
 type MediaItem struct {
@@ -20,6 +21,15 @@ type ContentVariant struct {
 	Media    []MediaItem `json:"media"`
 }
 
+type ContentComment struct {
+	ID        string      `json:"id"`
+	ContentID string      `json:"content_id"`
+	Body      string      `json:"body"`
+	Position  int         `json:"position"`
+	Media     []MediaItem `json:"media"`
+	Links     []LinkUsage `json:"links"`
+}
+
 type Distribution struct {
 	ID                     string      `json:"id"`
 	ContentID              string      `json:"content_id"`
@@ -29,6 +39,7 @@ type Distribution struct {
 	AccountHandle          string      `json:"account_handle"`
 	AccountName            string      `json:"account_name"`
 	Status                 string      `json:"status"`
+	Stage                  string      `json:"stage"`
 	QueuePosition          int         `json:"queue_position"`
 	PlannedDate            string      `json:"planned_date"`
 	CaptionOverride        *string     `json:"caption_override,omitempty"`
@@ -39,6 +50,7 @@ type Distribution struct {
 	UpdatedAt              string      `json:"updated_at,omitempty"`
 	Media                  []MediaItem `json:"media,omitempty"`
 	ReplacesDistributionID string      `json:"replaces_distribution_id,omitempty"`
+	TargetGroupNames       []string    `json:"target_group_names,omitempty"`
 }
 
 type Content struct {
@@ -49,6 +61,7 @@ type Content struct {
 	Media         []MediaItem      `json:"media"`
 	Variants      []ContentVariant `json:"variants"`
 	Distributions []Distribution   `json:"distributions"`
+	Comments      []ContentComment `json:"comments"`
 	PublicCode    string           `json:"public_code"`
 	CreatedAt     string           `json:"created_at"`
 	UpdatedAt     string           `json:"updated_at"`

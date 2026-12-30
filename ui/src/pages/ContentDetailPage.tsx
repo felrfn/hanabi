@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link, useParams } from "react-router-dom";
+import { ContentCommentsSection } from "src/components/Content/ContentCommentsSection";
 import { MediaUploader } from "src/components/MediaUploader/MediaUploader";
-import { CopyButton } from "src/components/Shared/CopyButton";
+import { ClickableCode } from "src/components/Shared/ClickableCode";
 import { MediaPreview } from "src/components/Shared/MediaPreview";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import type { AccountGroup, AccountProfile, Platform } from "src/core/accounts";
@@ -52,9 +53,32 @@ export function ContentDetailPage() {
   const platformName = (id: string) =>
     platforms.data?.platforms.find((platform) => platform.id === id)?.name ?? id;
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["content", contentId] });
-    await queryClient.invalidateQueries({ queryKey: ["contents"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["content", contentId] }),
+      queryClient.invalidateQueries({ queryKey: ["contents"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ]);
   };
+  const addAllToCart = useMutation({
+    mutationFn: async () => {
+      const targets = (content.data?.content.distributions ?? []).filter(
+        (distribution) => distribution.stage === "plan",
+      );
+      for (const distribution of targets) {
+        await apiJSON(`/api/v1/distributions/${distribution.id}`, "PATCH", { stage: "cart" });
+      }
+    },
+    onSuccess: async () => {
+      setNotice(intl.formatMessage({ id: "common.saved" }));
+      await refresh();
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
 
   if (content.isLoading) {
     return <p>{intl.formatMessage({ id: "common.loading" })}</p>;
@@ -70,18 +94,9 @@ export function ContentDetailPage() {
         <div>
           <h2>{item.title}</h2>
           <p className="hb-muted">
-            {intl.formatMessage({ id: "content.publicCode" })}: <code>{item.public_code}</code>{" "}
-            <CopyButton
-              value={item.public_code}
-              label={intl.formatMessage({ id: "content.copyCode" })}
-            />
+            {intl.formatMessage({ id: "content.publicCode" })}:{" "}
+            <ClickableCode value={item.public_code} />
           </p>
-        </div>
-        <div className="hb-actions">
-          <Link className="btn btn-secondary" to={`/content/${item.id}/edit`}>
-            {intl.formatMessage({ id: "content.editSource" })}
-          </Link>
-          <Link to="/content">{intl.formatMessage({ id: "common.cancel" })}</Link>
         </div>
       </div>
 
@@ -118,20 +133,16 @@ export function ContentDetailPage() {
       </div>
 
       {tab === "source" && (
-        <section className="hb-card">
-          <h3>{intl.formatMessage({ id: "content.form.title" })}</h3>
-          <p>{item.title}</p>
-          <h3>{intl.formatMessage({ id: "content.form.caption" })}</h3>
-          <p className="hb-pre-line">{item.caption || "—"}</p>
-          {item.notes && (
-            <>
-              <h3>{intl.formatMessage({ id: "content.form.notes" })}</h3>
-              <p className="hb-pre-line">{item.notes}</p>
-            </>
-          )}
-          <h3>{intl.formatMessage({ id: "content.form.media" })}</h3>
-          <MediaGallery items={item.media} />
-        </section>
+        <>
+          <SourceEditor
+            item={item}
+            onSaved={refresh}
+            onNotice={setNotice}
+            onError={setError}
+            errorMessage={errorMessage}
+          />
+          <ContentCommentsSection content={item} onChanged={refresh} />
+        </>
       )}
 
       {tab === "variants" && (
@@ -148,20 +159,18 @@ export function ContentDetailPage() {
           ) : (
             <div className="hb-account-grid">
               {item.variants.map((variant) => (
-                <article key={variant.id} className="hb-card">
+                <button
+                  type="button"
+                  key={variant.id}
+                  className="hb-card hb-clickable-card"
+                  onClick={() => setVariantModal({ variant })}
+                >
                   <div className="hb-card__title-row">
                     <h3>{platformName(variant.platform)}</h3>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setVariantModal({ variant })}
-                    >
-                      {intl.formatMessage({ id: "common.edit" })}
-                    </Button>
                   </div>
                   <p className="hb-pre-line">{variant.caption || "—"}</p>
                   <MediaGallery items={variant.media} />
-                </article>
+                </button>
               ))}
             </div>
           )}
@@ -170,10 +179,19 @@ export function ContentDetailPage() {
 
       {tab === "targets" && (
         <section className="hb-page">
-          <div className="hb-toolbar">
+          <div className="hb-toolbar hb-actions hb-actions--wrap">
             <Button onClick={() => setTargetModal(true)}>
               {intl.formatMessage({ id: "content.addTargets" })}
             </Button>
+            {item.distributions.some((distribution) => distribution.stage === "plan") && (
+              <Button
+                variant="secondary"
+                disabled={addAllToCart.isPending}
+                onClick={() => addAllToCart.mutate()}
+              >
+                {intl.formatMessage({ id: "content.addAllToCart" })}
+              </Button>
+            )}
           </div>
           {item.distributions.length === 0 ? (
             <div className="hb-card hb-empty">
@@ -185,6 +203,7 @@ export function ContentDetailPage() {
                 <DistributionRow
                   key={distribution.id}
                   distribution={distribution}
+                  contentPublicCode={item.public_code}
                   platformName={platformName}
                   onChanged={refresh}
                   onNotice={setNotice}
@@ -229,6 +248,86 @@ export function ContentDetailPage() {
   );
 }
 
+function SourceEditor({
+  item,
+  onSaved,
+  onNotice,
+  onError,
+  errorMessage,
+}: {
+  item: ContentItem;
+  onSaved: () => Promise<void>;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+  errorMessage: (code?: string, fallback?: string) => string;
+}) {
+  const intl = useIntl();
+  const [title, setTitle] = useState(item.title);
+  const [caption, setCaption] = useState(item.caption);
+  const [notes, setNotes] = useState(item.notes);
+  const [media, setMedia] = useState<MediaAsset[]>(mediaAssets(item.media));
+  useEffect(() => {
+    setTitle(item.title);
+    setCaption(item.caption);
+    setNotes(item.notes);
+    setMedia(mediaAssets(item.media));
+  }, [item]);
+  const save = useMutation({
+    mutationFn: () =>
+      apiJSON(`/api/v1/contents/${item.id}`, "PATCH", {
+        title,
+        caption,
+        notes,
+        media_ids: media.map((asset) => asset.id),
+      }),
+    onSuccess: async () => {
+      onNotice(intl.formatMessage({ id: "common.saved" }));
+      await onSaved();
+    },
+    onError: (err) =>
+      onError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  return (
+    <section className="hb-card hb-post-editor">
+      <Form.Control
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        aria-label={intl.formatMessage({ id: "content.form.title" })}
+        placeholder={intl.formatMessage({ id: "content.form.title" })}
+        className="mb-2"
+      />
+      <Form.Control
+        as="textarea"
+        rows={4}
+        value={caption}
+        onChange={(event) => setCaption(event.target.value)}
+        aria-label={intl.formatMessage({ id: "content.form.caption" })}
+        placeholder={intl.formatMessage({ id: "content.form.caption" })}
+        className="mb-2"
+      />
+      <MediaUploader value={media} onChange={setMedia} />
+      <Form.Control
+        as="textarea"
+        rows={2}
+        value={notes}
+        onChange={(event) => setNotes(event.target.value)}
+        aria-label={intl.formatMessage({ id: "content.form.notes" })}
+        placeholder={intl.formatMessage({ id: "content.form.notes" })}
+        className="mt-3"
+      />
+      <div className="hb-form-actions">
+        <Button disabled={save.isPending} onClick={() => save.mutate()}>
+          {intl.formatMessage({ id: save.isPending ? "common.saving" : "common.save" })}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function MediaGallery({ items }: { items: Array<{ id: string; media: MediaAsset }> }) {
   if (items.length === 0) return <p className="hb-muted">—</p>;
   return (
@@ -248,12 +347,14 @@ function MediaGallery({ items }: { items: Array<{ id: string; media: MediaAsset 
 
 function DistributionRow({
   distribution,
+  contentPublicCode,
   platformName,
   onChanged,
   onNotice,
   onError,
 }: {
   distribution: Distribution;
+  contentPublicCode: string;
   platformName: (id: string) => string;
   onChanged: () => Promise<void>;
   onNotice: (message: string) => void;
@@ -291,13 +392,34 @@ function DistributionRow({
           : intl.formatMessage({ id: "error.generic" }),
       ),
   });
+  const updateStage = useMutation({
+    mutationFn: (stage: string) =>
+      apiJSON(`/api/v1/distributions/${distribution.id}`, "PATCH", { stage }),
+    onSuccess: async () => {
+      onNotice(intl.formatMessage({ id: "common.saved" }));
+      await onChanged();
+    },
+    onError: (err) =>
+      onError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
 
   return (
     <div className="hb-distribution-row">
       <div className="hb-distribution-row__main">
         <strong>{platformName(distribution.platform)}</strong>
         <span>{distribution.account_handle || distribution.account_name}</span>
-        <span className="hb-badge hb-badge--muted">{distribution.status}</span>
+        {distribution.target_group_names?.map((name) => (
+          <span className="hb-badge hb-badge--muted" key={name}>
+            {name}
+          </span>
+        ))}
+        <span className="hb-badge hb-badge--muted">
+          {intl.formatMessage({ id: `content.stage.${distribution.stage}` })}
+        </span>
         <span className="hb-muted">
           {intl.formatMessage({ id: "content.queuePosition" })}: {distribution.queue_position}
         </span>
@@ -327,11 +449,50 @@ function DistributionRow({
         >
           {intl.formatMessage({ id: "content.clearDate" })}
         </Button>
-        <code>{distribution.public_code}</code>
-        <CopyButton
-          value={distribution.public_code}
-          label={intl.formatMessage({ id: "content.copyCode" })}
-        />
+        <ClickableCode value={distribution.public_code} />
+        <span className="hb-muted">
+          {intl.formatMessage({ id: "content.parentCode" })}: {contentPublicCode}
+        </span>
+        {distribution.stage === "plan" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={updateStage.isPending}
+            onClick={() => updateStage.mutate("cart")}
+          >
+            {intl.formatMessage({ id: "content.moveToCart" })}
+          </Button>
+        )}
+        {distribution.stage === "cart" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={updateStage.isPending}
+            onClick={() => updateStage.mutate("plan")}
+          >
+            {intl.formatMessage({ id: "content.returnToPlan" })}
+          </Button>
+        )}
+        {distribution.stage !== "posted" && distribution.stage !== "skipped" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={updateStage.isPending}
+            onClick={() => updateStage.mutate("skipped")}
+          >
+            {intl.formatMessage({ id: "content.skipTarget" })}
+          </Button>
+        )}
+        {distribution.stage === "skipped" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={updateStage.isPending}
+            onClick={() => updateStage.mutate("plan")}
+          >
+            {intl.formatMessage({ id: "content.returnToPlan" })}
+          </Button>
+        )}
         <Link className="btn btn-sm btn-secondary" to={`/distributions/${distribution.id}`}>
           {intl.formatMessage({ id: "common.open" })}
         </Link>
@@ -502,6 +663,7 @@ function TargetModal({
         `/api/v1/contents/${content.id}/targets`,
         "POST",
         {
+          group_ids: selectedGroups,
           account_ids: selected,
           timezone: timeZone,
         },

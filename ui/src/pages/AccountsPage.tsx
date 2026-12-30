@@ -3,9 +3,13 @@ import { useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
+import { Avatar } from "src/components/Shared/Avatar/Avatar";
+import { Pagination } from "src/components/Shared/Pagination/Pagination";
 import type { AccountCategory, AccountGroup, AccountProfile, Platform } from "src/core/accounts";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
+import { type DeleteResult, deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage } from "src/core/i18n";
+import type { PaginationInfo } from "src/core/pagination";
 
 type Tab = "accounts" | "groups";
 
@@ -17,14 +21,29 @@ export function AccountsPage() {
   const [showCategories, setShowCategories] = useState(false);
   const [groupModal, setGroupModal] = useState<{ group: AccountGroup | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AccountGroup | null>(null);
+  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [profilePage, setProfilePage] = useState(1);
+  const [groupPage, setGroupPage] = useState(1);
 
   const profiles = useQuery({
-    queryKey: ["profiles"],
-    queryFn: () => apiFetch<{ profiles: AccountProfile[] }>("/api/v1/accounts"),
+    queryKey: ["profiles", profilePage],
+    queryFn: () =>
+      apiFetch<{ profiles: AccountProfile[]; pagination: PaginationInfo }>(
+        `/api/v1/accounts?page=${profilePage}&page_size=20`,
+      ),
   });
   const groups = useQuery({
-    queryKey: ["groups"],
-    queryFn: () => apiFetch<{ groups: AccountGroup[] }>("/api/v1/groups"),
+    queryKey: ["groups", groupPage],
+    queryFn: () =>
+      apiFetch<{ groups: AccountGroup[]; pagination: PaginationInfo }>(
+        `/api/v1/groups?page=${groupPage}&page_size=12`,
+      ),
+  });
+  const allProfiles = useQuery({
+    queryKey: ["profiles", "all"],
+    queryFn: () => apiFetch<{ profiles: AccountProfile[] }>("/api/v1/accounts"),
+    enabled: Boolean(groupModal),
   });
   const categories = useQuery({
     queryKey: ["categories"],
@@ -35,28 +54,98 @@ export function AccountsPage() {
     queryFn: () => apiFetch<{ platforms: Platform[] }>("/api/v1/platforms"),
   });
 
+  const handleActionError = (err: unknown) => {
+    setNotice("");
+    setActionError(
+      err instanceof ApiError
+        ? errorMessage(err.code, err.message)
+        : intl.formatMessage({ id: "error.generic" }),
+    );
+  };
+  const refreshAccounts = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["profiles"] }),
+      queryClient.invalidateQueries({ queryKey: ["groups"] }),
+      queryClient.invalidateQueries({ queryKey: ["categories"] }),
+      queryClient.invalidateQueries({ queryKey: ["archive"] }),
+    ]);
+  };
   const deleteGroup = useMutation({
-    mutationFn: (id: string) => apiJSON(`/api/v1/groups/${id}`, "DELETE", undefined),
-    onSuccess: async () => {
+    mutationFn: (id: string) =>
+      apiFetch<DeleteResult>(`/api/v1/groups/${id}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
       setDeleteTarget(null);
-      await queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setActionError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await refreshAccounts();
     },
+    onError: (err) => {
+      setDeleteTarget(null);
+      handleActionError(err);
+    },
+  });
+  const archiveGroup = useMutation({
+    mutationFn: (group: AccountGroup) =>
+      apiJSON(`/api/v1/groups/${group.id}`, "PATCH", {
+        name: group.name,
+        archived: true,
+        account_ids: group.account_ids,
+      }),
+    onSuccess: async () => {
+      setActionError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await refreshAccounts();
+    },
+    onError: handleActionError,
+  });
+  const archiveProfile = useMutation({
+    mutationFn: (profile: AccountProfile) =>
+      apiJSON(`/api/v1/accounts/${profile.id}`, "PATCH", {
+        name: profile.name,
+        login_identifier: profile.login_identifier,
+        login_method: profile.login_method,
+        account_notes: profile.account_notes,
+        category_ids: profile.categories.map((category) => category.id),
+        default_upload_interval_unit: profile.default_upload_interval_unit,
+        default_upload_interval_value: profile.default_upload_interval_value,
+        archived: true,
+      }),
+    onSuccess: async () => {
+      setActionError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await refreshAccounts();
+    },
+    onError: handleActionError,
+  });
+  const deleteProfile = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<DeleteResult>(`/api/v1/accounts/${id}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      setActionError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await refreshAccounts();
+    },
+    onError: handleActionError,
   });
 
   const platformName = (id: string) =>
     platforms.data?.platforms.find((platform) => platform.id === id)?.name ?? id;
-  const profilesList = profiles.data?.profiles ?? [];
-  const groupsList = groups.data?.groups ?? [];
-  const allSocialAccounts = profilesList.flatMap((profile) =>
-    profile.social_accounts.map((account) => ({ ...account, profileName: profile.name })),
-  );
+  const profilesList = (profiles.data?.profiles ?? []).filter((profile) => !profile.archived);
+  const groupsList = (groups.data?.groups ?? []).filter((group) => !group.archived);
+  const categoryList = (categories.data?.categories ?? []).filter((category) => !category.archived);
+  const allSocialAccounts = (allProfiles.data?.profiles ?? [])
+    .filter((profile) => !profile.archived)
+    .flatMap((profile) =>
+      profile.social_accounts
+        .filter((account) => !account.archived)
+        .map((account) => ({ ...account, profileName: profile.name })),
+    );
 
   return (
     <div className="hb-page">
       <div className="hb-page__header">
         <div>
-          <h2>{intl.formatMessage({ id: "accounts.tabs.accounts" })}</h2>
-          <p className="hb-muted">{intl.formatMessage({ id: "accounts.form.platforms" })}</p>
+          <p className="hb-muted">{intl.formatMessage({ id: "accounts.description" })}</p>
         </div>
         <div className="hb-actions">
           <Button variant="secondary" onClick={() => setShowCategories(true)}>
@@ -67,6 +156,17 @@ export function AccountsPage() {
           </Link>
         </div>
       </div>
+
+      {notice && (
+        <Alert variant="success" dismissible onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
+      {actionError && (
+        <Alert variant="danger" dismissible onClose={() => setActionError("")}>
+          {actionError}
+        </Alert>
+      )}
 
       <div className="hb-tabs" role="tablist">
         <button
@@ -102,40 +202,64 @@ export function AccountsPage() {
             <div className="hb-account-grid">
               {profilesList.map((profile) => (
                 <article key={profile.id} className="hb-card">
-                  <div className="hb-card__title-row">
-                    <h3>
-                      <Link to={`/accounts/${profile.id}`}>{profile.name}</Link>
-                    </h3>
-                    {profile.archived && (
-                      <span className="hb-badge hb-badge--muted">
-                        {intl.formatMessage({ id: "accounts.form.archived" })}
-                      </span>
-                    )}
+                  <div className="hb-account-card__identity">
+                    <Avatar src={profile.avatar_url} name={profile.name} size={48} />
+                    <div>
+                      <h3>
+                        <Link to={`/accounts/${profile.id}`}>{profile.name}</Link>
+                      </h3>
+                      <p className="hb-muted mb-0">
+                        {profile.login_identifier} ·{" "}
+                        {intl.formatMessage({
+                          id:
+                            profile.login_method === "google_sso"
+                              ? "accounts.method.googleSso"
+                              : "accounts.method.password",
+                        })}
+                      </p>
+                    </div>
                   </div>
-                  <p className="hb-muted">
-                    {profile.login_identifier} ·{" "}
-                    {intl.formatMessage({
-                      id:
-                        profile.login_method === "google_sso"
-                          ? "accounts.method.googleSso"
-                          : "accounts.method.password",
-                    })}
-                  </p>
                   <div className="hb-chip-row">
-                    {profile.social_accounts.map((account) => (
-                      <span className="hb-badge hb-badge--muted" key={account.id}>
-                        {platformName(account.platform)}
-                      </span>
-                    ))}
+                    {profile.social_accounts
+                      .filter((account) => !account.archived)
+                      .map((account) => (
+                        <span className="hb-badge hb-badge--muted" key={account.id}>
+                          {platformName(account.platform)}
+                          {account.handle ? ` · ${account.handle}` : ""}
+                        </span>
+                      ))}
                   </div>
-                  <div className="hb-card__footer">
-                    <Link to={`/accounts/${profile.id}`}>
+                  <div className="hb-actions hb-actions--wrap">
+                    <Link className="btn btn-secondary btn-sm" to={`/accounts/${profile.id}`}>
                       {intl.formatMessage({ id: "accounts.detail.view" })}
                     </Link>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={archiveProfile.isPending}
+                      onClick={() => archiveProfile.mutate(profile)}
+                    >
+                      {intl.formatMessage({ id: "common.archive" })}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={deleteProfile.isPending}
+                      onClick={() => deleteProfile.mutate(profile.id)}
+                    >
+                      {intl.formatMessage({ id: "common.delete" })}
+                    </Button>
                   </div>
                 </article>
               ))}
             </div>
+          )}
+          {profiles.data?.pagination && (
+            <Pagination
+              page={profiles.data.pagination.page}
+              totalPages={profiles.data.pagination.total_pages}
+              onChange={setProfilePage}
+            />
           )}
         </section>
       )}
@@ -157,11 +281,6 @@ export function AccountsPage() {
                 <article key={group.id} className="hb-card">
                   <div className="hb-card__title-row">
                     <h3>{group.name}</h3>
-                    {group.archived && (
-                      <span className="hb-badge hb-badge--muted">
-                        {intl.formatMessage({ id: "accounts.groups.archived" })}
-                      </span>
-                    )}
                   </div>
                   <p className="hb-muted">
                     {intl.formatMessage(
@@ -173,6 +292,14 @@ export function AccountsPage() {
                     <Button variant="secondary" size="sm" onClick={() => setGroupModal({ group })}>
                       {intl.formatMessage({ id: "accounts.groups.editTitle" })}
                     </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={archiveGroup.isPending}
+                      onClick={() => archiveGroup.mutate(group)}
+                    >
+                      {intl.formatMessage({ id: "common.archive" })}
+                    </Button>
                     <Button variant="danger" size="sm" onClick={() => setDeleteTarget(group)}>
                       {intl.formatMessage({ id: "accounts.groups.delete" })}
                     </Button>
@@ -181,14 +308,21 @@ export function AccountsPage() {
               ))}
             </div>
           )}
+          {groups.data?.pagination && (
+            <Pagination
+              page={groups.data.pagination.page}
+              totalPages={groups.data.pagination.total_pages}
+              onChange={setGroupPage}
+            />
+          )}
         </section>
       )}
 
       {showCategories && (
         <CategoriesModal
-          categories={categories.data?.categories ?? []}
+          categories={categoryList}
           onClose={() => setShowCategories(false)}
-          onChanged={() => queryClient.invalidateQueries({ queryKey: ["categories"] })}
+          onChanged={refreshAccounts}
         />
       )}
 
@@ -211,6 +345,7 @@ export function AccountsPage() {
         </Modal.Header>
         <Modal.Body>
           <p>{deleteTarget?.name}</p>
+          <p className="hb-muted">{intl.formatMessage({ id: "common.deleteHint" })}</p>
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
@@ -247,21 +382,53 @@ function CategoriesModal({
   onChanged: () => Promise<unknown>;
 }) {
   const intl = useIntl();
+  const errorMessage = useErrorMessage();
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const create = useMutation({
     mutationFn: () => apiJSON("/api/v1/categories", "POST", { name }),
     onSuccess: async () => {
       setName("");
+      setError("");
       await onChanged();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "error"),
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
   });
   const update = useMutation({
     mutationFn: ({ id, nextName, archived }: { id: string; nextName: string; archived: boolean }) =>
       apiJSON(`/api/v1/categories/${id}`, "PATCH", { name: nextName, archived }),
-    onSuccess: onChanged,
-    onError: (err) => setError(err instanceof ApiError ? err.message : "error"),
+    onSuccess: async () => {
+      setError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await onChanged();
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<DeleteResult>(`/api/v1/categories/${id}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      setError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await onChanged();
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
   });
 
   return (
@@ -270,28 +437,36 @@ function CategoriesModal({
         <Modal.Title>{intl.formatMessage({ id: "accounts.categories.title" })}</Modal.Title>
       </Modal.Header>
       <Modal.Body>
+        {notice && <Alert variant="success">{notice}</Alert>}
         {error && <Alert variant="danger">{error}</Alert>}
         <ul className="hb-list">
           {categories.map((category) => (
             <li key={category.id} className="hb-list__row">
               <span>{category.name}</span>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  update.mutate({
-                    id: category.id,
-                    nextName: category.name,
-                    archived: !category.archived,
-                  })
-                }
-              >
-                {intl.formatMessage({
-                  id: category.archived
-                    ? "accounts.categories.restore"
-                    : "accounts.categories.archive",
-                })}
-              </Button>
+              <div className="hb-actions">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate({
+                      id: category.id,
+                      nextName: category.name,
+                      archived: true,
+                    })
+                  }
+                >
+                  {intl.formatMessage({ id: "accounts.categories.archive" })}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(category.id)}
+                >
+                  {intl.formatMessage({ id: "common.delete" })}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

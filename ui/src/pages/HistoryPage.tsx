@@ -3,8 +3,10 @@ import { useState } from "react";
 import { Alert } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
+import { Pagination } from "src/components/Shared/Pagination/Pagination";
 import { apiFetch } from "src/core/api";
 import { useLocale } from "src/core/i18n";
+import type { PaginationInfo } from "src/core/pagination";
 import type { ActivityLogItem, PublicationHistoryItem } from "src/core/publishing";
 import { formatDateTime } from "src/core/time";
 import { useTimeZone } from "src/core/timezone";
@@ -14,13 +16,21 @@ export function HistoryPage() {
   const { locale } = useLocale();
   const { timeZone } = useTimeZone();
   const [tab, setTab] = useState<"publications" | "activity">("publications");
+  const [publicationPage, setPublicationPage] = useState(1);
+  const [activityPage, setActivityPage] = useState(1);
   const publications = useQuery({
-    queryKey: ["history", "publications"],
-    queryFn: () => apiFetch<{ items: PublicationHistoryItem[] }>("/api/v1/history/publications"),
+    queryKey: ["history", "publications", publicationPage],
+    queryFn: () =>
+      apiFetch<{ items: PublicationHistoryItem[]; pagination: PaginationInfo }>(
+        `/api/v1/history/publications?page=${publicationPage}&page_size=20`,
+      ),
   });
   const activity = useQuery({
-    queryKey: ["history", "activity"],
-    queryFn: () => apiFetch<{ items: ActivityLogItem[] }>("/api/v1/history/activity"),
+    queryKey: ["history", "activity", activityPage],
+    queryFn: () =>
+      apiFetch<{ items: ActivityLogItem[]; pagination: PaginationInfo }>(
+        `/api/v1/history/activity?page=${activityPage}&page_size=30`,
+      ),
   });
 
   return (
@@ -77,6 +87,13 @@ export function HistoryPage() {
               ))}
             </div>
           )}
+          {publications.data?.pagination && (
+            <Pagination
+              page={publications.data.pagination.page}
+              totalPages={publications.data.pagination.total_pages}
+              onChange={setPublicationPage}
+            />
+          )}
         </section>
       )}
 
@@ -103,6 +120,13 @@ export function HistoryPage() {
                 </div>
               ))}
             </div>
+          )}
+          {activity.data?.pagination && (
+            <Pagination
+              page={activity.data.pagination.page}
+              totalPages={activity.data.pagination.total_pages}
+              onChange={setActivityPage}
+            />
           )}
         </section>
       )}

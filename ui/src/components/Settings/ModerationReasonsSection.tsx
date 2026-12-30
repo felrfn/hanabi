@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
+import { type DeleteResult, deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage } from "src/core/i18n";
 import type { ModerationReasonCategory } from "src/core/moderation";
 
@@ -14,6 +15,7 @@ export function ModerationReasonsSection() {
   const [editingID, setEditingID] = useState("");
   const [editName, setEditName] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const categories = useQuery({
     queryKey: ["moderation-categories"],
     queryFn: () =>
@@ -54,14 +56,61 @@ export function ModerationReasonsSection() {
           : intl.formatMessage({ id: "error.generic" }),
       ),
   });
+  const archive = useMutation({
+    mutationFn: (category: ModerationReasonCategory) =>
+      apiJSON(`/api/v1/moderation/categories/${category.id}`, "PATCH", {
+        name: category.name,
+        archived: true,
+      }),
+    onSuccess: async () => {
+      setError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["moderation-categories"] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<DeleteResult>(`/api/v1/moderation/categories/${id}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      setError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["moderation-categories"] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const activeCategories = (categories.data?.categories ?? []).filter(
+    (category) => !category.archived,
+  );
 
   return (
     <section className="hb-card">
       <h2>{intl.formatMessage({ id: "settings.moderation.section" })}</h2>
       <p className="hb-muted">{intl.formatMessage({ id: "settings.moderation.help" })}</p>
+      {notice && (
+        <Alert variant="success" dismissible onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
       {error && <Alert variant="danger">{error}</Alert>}
       <ul className="hb-list">
-        {(categories.data?.categories ?? []).map((category) => (
+        {activeCategories.map((category) => (
           <li key={category.id} className="hb-list__row">
             {editingID === category.id ? (
               <Form.Control
@@ -71,14 +120,7 @@ export function ModerationReasonsSection() {
                 aria-label={intl.formatMessage({ id: "moderation.category.name" })}
               />
             ) : (
-              <span>
-                {category.name}{" "}
-                {category.archived && (
-                  <span className="hb-badge hb-badge--muted">
-                    {intl.formatMessage({ id: "moderation.category.archived" })}
-                  </span>
-                )}
-              </span>
+              <span>{category.name}</span>
             )}
             <div className="hb-actions">
               {editingID === category.id ? (
@@ -91,7 +133,7 @@ export function ModerationReasonsSection() {
                       update.mutate({
                         id: category.id,
                         name: editName,
-                        archived: category.archived,
+                        archived: false,
                       })
                     }
                   >
@@ -116,20 +158,18 @@ export function ModerationReasonsSection() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={update.isPending}
-                    onClick={() =>
-                      update.mutate({
-                        id: category.id,
-                        name: category.name,
-                        archived: !category.archived,
-                      })
-                    }
+                    disabled={archive.isPending}
+                    onClick={() => archive.mutate(category)}
                   >
-                    {intl.formatMessage({
-                      id: category.archived
-                        ? "moderation.category.restore"
-                        : "moderation.category.archive",
-                    })}
+                    {intl.formatMessage({ id: "moderation.category.archive" })}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(category.id)}
+                  >
+                    {intl.formatMessage({ id: "common.delete" })}
                   </Button>
                 </>
               )}

@@ -75,9 +75,33 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"saved": true})
 }
 
+func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	outcome, err := s.accounts.DeleteCategory(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "categoryID"))
+	if err != nil {
+		writeAccountsError(w, err)
+		return
+	}
+	writeDeletionOutcome(w, outcome)
+}
+
 func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 	_, admin, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	if query.Has("page") || query.Has("page_size") {
+		page, pageSize, _ := parsePagination(r, 20)
+		profiles, pagination, err := s.accounts.ListProfilesPage(r.Context(), admin.WorkspaceID, page, pageSize)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to load accounts")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles, "pagination": pagination})
 		return
 	}
 	profiles, err := s.accounts.ListProfiles(r.Context(), admin.WorkspaceID)
@@ -137,6 +161,19 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
 }
 
+func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	outcome, err := s.accounts.DeleteProfile(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "profileID"))
+	if err != nil {
+		writeAccountsError(w, err)
+		return
+	}
+	writeDeletionOutcome(w, outcome)
+}
+
 func (s *Server) handleUpdateSocialAccount(w http.ResponseWriter, r *http.Request) {
 	sess, admin, ok := s.requireAdmin(w, r)
 	if !ok || !s.requireCSRF(w, r, sess) {
@@ -153,6 +190,19 @@ func (s *Server) handleUpdateSocialAccount(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
+}
+
+func (s *Server) handleDeleteSocialAccount(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	outcome, err := s.accounts.DeleteSocialAccount(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "accountID"))
+	if err != nil {
+		writeAccountsError(w, err)
+		return
+	}
+	writeDeletionOutcome(w, outcome)
 }
 
 func (s *Server) handleSetCredentialOverride(w http.ResponseWriter, r *http.Request) {
@@ -324,6 +374,17 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	query := r.URL.Query()
+	if query.Has("page") || query.Has("page_size") {
+		page, pageSize, _ := parsePagination(r, 20)
+		groups, pagination, err := s.accounts.ListGroupsPage(r.Context(), admin.WorkspaceID, page, pageSize)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to load groups")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"groups": groups, "pagination": pagination})
+		return
+	}
 	groups, err := s.accounts.ListGroups(r.Context(), admin.WorkspaceID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load groups")
@@ -380,11 +441,12 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireCSRF(w, r, sess) {
 		return
 	}
-	if err := s.accounts.DeleteGroup(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "groupID")); err != nil {
+	outcome, err := s.accounts.DeleteGroup(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "groupID"))
+	if err != nil {
 		writeAccountsError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+	writeDeletionOutcome(w, outcome)
 }
 
 func writeAccountsError(w http.ResponseWriter, err error) {

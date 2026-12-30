@@ -3,6 +3,8 @@ import { type FormEvent, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { Link, useParams } from "react-router-dom";
+import { Avatar } from "src/components/Shared/Avatar/Avatar";
+import { AvatarInput } from "src/components/Shared/Avatar/AvatarInput";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import type {
   AccountCategory,
@@ -16,6 +18,7 @@ import type {
 } from "src/core/accounts";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import type { Distribution } from "src/core/content";
+import { type DeleteResult, deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage } from "src/core/i18n";
 import type { ModerationCase, ModerationReasonCategory } from "src/core/moderation";
 
@@ -178,6 +181,43 @@ export function AccountDetailPage() {
     },
   });
 
+  const refreshAccounts = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["profile", profileId] }),
+      queryClient.invalidateQueries({ queryKey: ["profiles"] }),
+      queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      queryClient.invalidateQueries({ queryKey: ["moderation-cases"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ]);
+  };
+  const handleActionError = (err: unknown) => {
+    setPageError(
+      err instanceof ApiError
+        ? errorMessage(err.code, err.message)
+        : intl.formatMessage({ id: "error.generic" }),
+    );
+  };
+  const archiveAccount = useMutation({
+    mutationFn: (accountID: string) =>
+      apiJSON(`/api/v1/social-accounts/${accountID}`, "PATCH", { archived: true }),
+    onSuccess: async () => {
+      setPageError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await refreshAccounts();
+    },
+    onError: handleActionError,
+  });
+  const deleteAccount = useMutation({
+    mutationFn: (accountID: string) =>
+      apiFetch<DeleteResult>(`/api/v1/social-accounts/${accountID}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      setPageError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await refreshAccounts();
+    },
+    onError: handleActionError,
+  });
+
   if (profile.isLoading) {
     return <p>{intl.formatMessage({ id: "common.loading" })}</p>;
   }
@@ -187,25 +227,46 @@ export function AccountDetailPage() {
   const data = profile.data.profile;
   const unlocked = credentialStatus.data?.unlocked ?? false;
   const vaultAvailable = credentialStatus.data?.vault_available ?? true;
+  const activeSocialAccounts = data.social_accounts.filter((account) => !account.archived);
   const accountIDs = new Set(data.social_accounts.map((account) => account.id));
   const profileModerationCases = (moderationCases.data?.cases ?? []).filter(
     (item) => item.social_account_id && accountIDs.has(item.social_account_id),
   );
+  const formatInterval = (unit: string, value: number) =>
+    unit
+      ? `${value} ${intl.formatMessage({
+          id: unit === "months" ? "accounts.detail.intervalMonths" : "accounts.detail.intervalDays",
+        })}`
+      : intl.formatMessage({ id: "accounts.detail.intervalInherit" });
+  const profileDefaultInterval = formatInterval(
+    data.default_upload_interval_unit,
+    data.default_upload_interval_value,
+  );
+  const effectiveAccountInterval = (account: SocialAccount) =>
+    formatInterval(
+      account.upload_interval_unit || data.default_upload_interval_unit,
+      account.upload_interval_unit
+        ? account.upload_interval_value
+        : data.default_upload_interval_value,
+    );
 
   return (
     <div className="hb-page">
       <div className="hb-page__header">
-        <div>
-          <h2>{data.name}</h2>
-          <p className="hb-muted">
-            {data.login_identifier} ·{" "}
-            {intl.formatMessage({
-              id:
-                data.login_method === "google_sso"
-                  ? "accounts.method.googleSso"
-                  : "accounts.method.password",
-            })}
-          </p>
+        <div className="hb-account-card__identity">
+          <Avatar src={data.avatar_url} name={data.name} size={56} />
+          <div>
+            <h2>{data.name}</h2>
+            <p className="hb-muted mb-0">
+              {data.login_identifier} ·{" "}
+              {intl.formatMessage({
+                id:
+                  data.login_method === "google_sso"
+                    ? "accounts.method.googleSso"
+                    : "accounts.method.password",
+              })}
+            </p>
+          </div>
         </div>
         <div className="hb-actions">
           <Link className="btn btn-secondary" to={`/accounts/${data.id}/edit`}>
@@ -271,22 +332,26 @@ export function AccountDetailPage() {
           <h3>{intl.formatMessage({ id: "accounts.detail.socialAccounts" })}</h3>
         </div>
         <div className="hb-account-grid">
-          {data.social_accounts.map((account) => (
+          {activeSocialAccounts.map((account) => (
             <article key={account.id} className="hb-card">
-              <div className="hb-card__title-row">
-                <h4>
-                  {platformName(account.platform)} ·{" "}
-                  {account.handle || account.display_name || account.id.slice(0, 8)}
-                </h4>
-                <span className={`hb-badge hb-badge--${account.platform_status}`}>
-                  {intl.formatMessage({ id: `accounts.detail.status.${account.platform_status}` })}
-                </span>
+              <div className="hb-account-card__identity">
+                <Avatar
+                  src={account.avatar_url}
+                  name={account.handle || account.display_name || account.platform}
+                  size={44}
+                />
+                <div className="hb-card__title-row flex-grow-1 mb-0">
+                  <h4>
+                    {platformName(account.platform)} ·{" "}
+                    {account.handle || account.display_name || account.id.slice(0, 8)}
+                  </h4>
+                  <span className={`hb-badge hb-badge--${account.platform_status}`}>
+                    {intl.formatMessage({
+                      id: `accounts.detail.status.${account.platform_status}`,
+                    })}
+                  </span>
+                </div>
               </div>
-              {account.archived && (
-                <span className="hb-badge hb-badge--muted">
-                  {intl.formatMessage({ id: "accounts.detail.archived" })}
-                </span>
-              )}
               {account.has_override && (
                 <span className="hb-badge hb-badge--warning">
                   {intl.formatMessage({ id: "accounts.detail.customCredentials" })}
@@ -294,14 +359,7 @@ export function AccountDetailPage() {
               )}
               <p className="hb-muted">
                 {intl.formatMessage({ id: "accounts.detail.interval" })}:{" "}
-                {account.upload_interval_unit
-                  ? `${account.upload_interval_value} ${intl.formatMessage({
-                      id:
-                        account.upload_interval_unit === "months"
-                          ? "accounts.detail.intervalMonths"
-                          : "accounts.detail.intervalDays",
-                    })}`
-                  : intl.formatMessage({ id: "accounts.detail.intervalInherit" })}
+                {effectiveAccountInterval(account)}
               </p>
               <div className="hb-chip-row">
                 {account.categories.map((category) => (
@@ -335,6 +393,22 @@ export function AccountDetailPage() {
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setQueueAccount(account)}>
                   {intl.formatMessage({ id: "accounts.detail.queue" })}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={archiveAccount.isPending}
+                  onClick={() => archiveAccount.mutate(account.id)}
+                >
+                  {intl.formatMessage({ id: "common.archive" })}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={deleteAccount.isPending}
+                  onClick={() => deleteAccount.mutate(account.id)}
+                >
+                  {intl.formatMessage({ id: "common.delete" })}
                 </Button>
               </div>
               {revealedAccounts[account.id] !== undefined && (
@@ -412,6 +486,7 @@ export function AccountDetailPage() {
       {editAccount && (
         <EditSocialAccountModal
           account={editAccount}
+          profileDefaultInterval={profileDefaultInterval}
           categories={(categories.data?.categories ?? []).filter((category) => !category.archived)}
           moderationCategories={(moderationCategories.data?.categories ?? []).filter(
             (category) => !category.archived,
@@ -423,6 +498,7 @@ export function AccountDetailPage() {
             await queryClient.invalidateQueries({ queryKey: ["profiles"] });
             await queryClient.invalidateQueries({ queryKey: ["moderation-cases"] });
             await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+            await queryClient.invalidateQueries({ queryKey: ["archive"] });
           }}
         />
       )}
@@ -493,6 +569,13 @@ function QueueModal({ account, onClose }: { account: SocialAccount; onClose: () 
                   </div>
                 </div>
                 <div className="hb-actions">
+                  <Link
+                    className="btn btn-sm btn-secondary"
+                    to={`/distributions/${item.id}`}
+                    onClick={onClose}
+                  >
+                    {intl.formatMessage({ id: "queue.open" })}
+                  </Link>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -523,12 +606,14 @@ function QueueModal({ account, onClose }: { account: SocialAccount; onClose: () 
 
 function EditSocialAccountModal({
   account,
+  profileDefaultInterval,
   categories,
   moderationCategories,
   onClose,
   onSaved,
 }: {
   account: SocialAccount;
+  profileDefaultInterval: string;
   categories: AccountCategory[];
   moderationCategories: ModerationReasonCategory[];
   onClose: () => void;
@@ -543,6 +628,10 @@ function EditSocialAccountModal({
   const [unit, setUnit] = useState(account.upload_interval_unit);
   const [value, setValue] = useState(account.upload_interval_value || 1);
   const [categoryIDs, setCategoryIDs] = useState(account.categories.map((c) => c.id));
+  const [overrideCategories, setOverrideCategories] = useState(account.categories_overridden);
+  const [avatarURL, setAvatarURL] = useState(account.avatar_url ?? "");
+  const [avatarMediaID, setAvatarMediaID] = useState("");
+  const [avatarChanged, setAvatarChanged] = useState(false);
   const [reasonCategoryID, setReasonCategoryID] = useState("");
   const [moderationNotes, setModerationNotes] = useState("");
   const [error, setError] = useState("");
@@ -556,9 +645,11 @@ function EditSocialAccountModal({
         platform_status: status,
         archived,
         upload_interval_unit: unit,
-        upload_interval_value: value,
-        category_ids: categoryIDs,
+        upload_interval_value: unit === "" ? 0 : value,
+        category_ids: overrideCategories ? categoryIDs : [],
+        categories_overridden: overrideCategories,
       };
+      if (avatarChanged) payload.avatar_media_id = avatarMediaID;
       if (needsModeration) {
         payload.moderation_reason_category_id = reasonCategoryID;
         payload.moderation_notes = moderationNotes;
@@ -580,6 +671,15 @@ function EditSocialAccountModal({
       </Modal.Header>
       <Modal.Body>
         {error && <Alert variant="danger">{error}</Alert>}
+        <AvatarInput
+          name={handle || displayName || account.platform}
+          valueUrl={avatarURL}
+          onChange={(mediaID) => {
+            setAvatarMediaID(mediaID);
+            setAvatarURL(mediaID ? `/api/v1/media/${mediaID}` : "");
+            setAvatarChanged(true);
+          }}
+        />
         <Form.Group className="mb-3" controlId="social-handle">
           <Form.Label>{intl.formatMessage({ id: "accounts.detail.handle" })}</Form.Label>
           <Form.Control value={handle} onChange={(event) => setHandle(event.target.value)} />
@@ -647,7 +747,12 @@ function EditSocialAccountModal({
             onChange={(event) => setUnit(event.target.value as "" | "days" | "months")}
           >
             <option value="">
-              {intl.formatMessage({ id: "accounts.detail.intervalInherit" })}
+              {intl.formatMessage(
+                { id: "accounts.detail.intervalProfileDefault" },
+                {
+                  value: profileDefaultInterval,
+                },
+              )}
             </option>
             <option value="days">
               {intl.formatMessage({ id: "accounts.detail.intervalDays" })}
@@ -671,6 +776,14 @@ function EditSocialAccountModal({
         )}
         <Form.Group className="mb-3">
           <Form.Label>{intl.formatMessage({ id: "accounts.detail.categories" })}</Form.Label>
+          <Form.Check
+            className="mb-2"
+            type="checkbox"
+            id="social-categories-override"
+            checked={overrideCategories}
+            onChange={(event) => setOverrideCategories(event.target.checked)}
+            label={intl.formatMessage({ id: "accounts.detail.overrideCategories" })}
+          />
           <div className="hb-checkbox-list">
             {categories.map((category) => (
               <Form.Check
@@ -678,6 +791,7 @@ function EditSocialAccountModal({
                 type="checkbox"
                 id={`social-category-${category.id}`}
                 checked={categoryIDs.includes(category.id)}
+                disabled={!overrideCategories}
                 onChange={() =>
                   setCategoryIDs((current) =>
                     current.includes(category.id)
@@ -726,8 +840,12 @@ function OverrideCredentialsModal({
   onSaved: () => Promise<void>;
 }) {
   const intl = useIntl();
-  const [method, setMethod] = useState<"password" | "google_sso">(
-    account.override_login_method === "google_sso" ? "google_sso" : "password",
+  const [method, setMethod] = useState<"" | "password" | "google_sso">(
+    account.override_login_method === "google_sso"
+      ? "google_sso"
+      : account.override_login_method === "password"
+        ? "password"
+        : "",
   );
   const [loginIdentifier, setLoginIdentifier] = useState(account.override_login_identifier ?? "");
   const [password, setPassword] = useState("");
@@ -740,7 +858,7 @@ function OverrideCredentialsModal({
         login_identifier: loginIdentifier,
       };
       if (password) payload.password = password;
-      if (notes) payload.credential_notes = notes;
+      payload.credential_notes = notes;
       return apiJSON(`/api/v1/social-accounts/${account.id}/credentials`, "PUT", payload);
     },
     onSuccess: onSaved,
@@ -765,6 +883,9 @@ function OverrideCredentialsModal({
         </Modal.Header>
         <Modal.Body>
           <p className="hb-muted">{intl.formatMessage({ id: "credentials.overrideHelp" })}</p>
+          <p className="hb-muted">
+            {intl.formatMessage({ id: "credentials.overrideInheritHelp" })}
+          </p>
           {account.has_override && (
             <Alert variant="info">{intl.formatMessage({ id: "credentials.overrideActive" })}</Alert>
           )}
@@ -773,8 +894,11 @@ function OverrideCredentialsModal({
             <Form.Label>{intl.formatMessage({ id: "credentials.overrideMethod" })}</Form.Label>
             <Form.Select
               value={method}
-              onChange={(event) => setMethod(event.target.value as "password" | "google_sso")}
+              onChange={(event) => setMethod(event.target.value as "" | "password" | "google_sso")}
             >
+              <option value="">
+                {intl.formatMessage({ id: "credentials.inheritProfileDefault" })}
+              </option>
               <option value="password">
                 {intl.formatMessage({ id: "accounts.method.password" })}
               </option>
@@ -789,25 +913,29 @@ function OverrideCredentialsModal({
             </Form.Label>
             <Form.Control
               value={loginIdentifier}
+              placeholder={intl.formatMessage({ id: "credentials.inheritProfileDefault" })}
               onChange={(event) => setLoginIdentifier(event.target.value)}
-              required
             />
           </Form.Group>
-          {method === "password" && (
+          {method !== "google_sso" && (
             <Form.Group className="mb-3" controlId="override-password">
               <Form.Label>{intl.formatMessage({ id: "credentials.overridePassword" })}</Form.Label>
               <Form.Control
                 type="password"
                 value={password}
+                placeholder={intl.formatMessage({ id: "credentials.inheritProfileDefault" })}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete="new-password"
-                required
               />
             </Form.Group>
           )}
           <Form.Group className="mb-3" controlId="override-notes">
             <Form.Label>{intl.formatMessage({ id: "credentials.overrideNotes" })}</Form.Label>
-            <Form.Control value={notes} onChange={(event) => setNotes(event.target.value)} />
+            <Form.Control
+              value={notes}
+              placeholder={intl.formatMessage({ id: "credentials.inheritProfileDefault" })}
+              onChange={(event) => setNotes(event.target.value)}
+            />
           </Form.Group>
         </Modal.Body>
         <Modal.Footer>

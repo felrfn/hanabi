@@ -1,4 +1,5 @@
 import {
+  faBoxArchive,
   faCalendarDays,
   faClockRotateLeft,
   faFileLines,
@@ -26,6 +27,7 @@ const navItems = [
   { to: "/links", key: "nav.links", icon: faLink },
   { to: "/moderation", key: "nav.moderation", icon: faShieldHalved },
   { to: "/history", key: "nav.history", icon: faClockRotateLeft },
+  { to: "/archive", key: "nav.archive", icon: faBoxArchive },
   { to: "/settings", key: "nav.settings", icon: faGear },
 ];
 
@@ -37,6 +39,7 @@ const titleByPath: Record<string, string> = {
   "/links": "nav.links",
   "/moderation": "nav.moderation",
   "/history": "nav.history",
+  "/archive": "nav.archive",
   "/settings": "nav.settings",
 };
 

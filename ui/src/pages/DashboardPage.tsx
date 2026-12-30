@@ -27,7 +27,7 @@ export function DashboardPage() {
       {openModeration.length > 0 && (
         <section className="hb-card">
           <h2>{intl.formatMessage({ id: "moderation.dashboard.section" })}</h2>
-          <div className="hb-list">
+          <div className="hb-list hb-dashboard-list">
             {openModeration.map((item) => (
               <Link
                 key={item.id}
@@ -67,7 +67,7 @@ export function DashboardPage() {
         {pendingComments.length === 0 ? (
           <p className="hb-muted">{intl.formatMessage({ id: "dashboard.pendingCommentsEmpty" })}</p>
         ) : (
-          <div className="hb-list">
+          <div className="hb-list hb-dashboard-list">
             {pendingComments.map((comment) => (
               <Link
                 key={comment.id}
@@ -91,7 +91,7 @@ export function DashboardPage() {
         {linksToCheck.length === 0 ? (
           <p className="hb-muted">{intl.formatMessage({ id: "dashboard.linksToCheckEmpty" })}</p>
         ) : (
-          <div className="hb-list">
+          <div className="hb-list hb-dashboard-list">
             {linksToCheck.map((usage) => (
               <Link
                 key={usage.id}
@@ -120,7 +120,7 @@ function Section({ title, empty, items }: { title: string; empty: string; items:
       {items.length === 0 ? (
         <p className="hb-muted">{empty}</p>
       ) : (
-        <div className="hb-list">
+        <div className="hb-list hb-dashboard-list">
           {items.map((item) => (
             <Link
               key={item.id}

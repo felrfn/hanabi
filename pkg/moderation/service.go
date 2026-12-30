@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/felrfn/hanabi/pkg/deletion"
 	"github.com/felrfn/hanabi/pkg/models"
 	"github.com/felrfn/hanabi/pkg/publicref"
 	"github.com/felrfn/hanabi/pkg/sqlite"
@@ -79,6 +80,22 @@ func (s *Service) UpdateCategory(ctx context.Context, workspaceID, actor, id, na
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "moderation_reason.updated", "moderation_reason_category", id, map[string]any{"name": name, "archived": archived})
 	return nil
+}
+
+func (s *Service) DeleteCategory(ctx context.Context, workspaceID, actor, id string) (deletion.Outcome, error) {
+	outcome, err := s.store.DeleteModerationCategory(ctx, workspaceID, id)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return "", invalid("not_found", "", "reason category not found")
+		}
+		return "", err
+	}
+	action := "moderation_reason_category.deleted"
+	if outcome == deletion.Archived {
+		action = "moderation_reason_category.archived"
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, action, "moderation_reason_category", id, map[string]any{"via": "delete"})
+	return outcome, nil
 }
 
 type TargetInput struct {
@@ -303,19 +320,49 @@ func normalizeFilterBound(value string, endOfDay bool) (string, error) {
 }
 
 func (s *Service) ListCases(ctx context.Context, workspaceID string, filter CaseFilter) ([]models.ModerationCase, error) {
-	from, err := normalizeFilterBound(filter.From, false)
+	storeFilter, err := moderationStoreFilter(filter)
 	if err != nil {
 		return nil, err
+	}
+	return s.store.ListModerationCases(ctx, workspaceID, storeFilter)
+}
+
+func (s *Service) ListCasesPage(ctx context.Context, workspaceID string, filter CaseFilter, page, pageSize int) ([]models.ModerationCase, models.Pagination, error) {
+	storeFilter, err := moderationStoreFilter(filter)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	total, err := s.store.CountModerationCases(ctx, workspaceID, storeFilter)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	storeFilter.Limit = pageSize
+	storeFilter.Offset = (page - 1) * pageSize
+	items, err := s.store.ListModerationCases(ctx, workspaceID, storeFilter)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	return items, models.Pagination{Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages}, nil
+}
+
+func moderationStoreFilter(filter CaseFilter) (sqlite.ModerationFilter, error) {
+	from, err := normalizeFilterBound(filter.From, false)
+	if err != nil {
+		return sqlite.ModerationFilter{}, err
 	}
 	to, err := normalizeFilterBound(filter.To, true)
 	if err != nil {
-		return nil, err
+		return sqlite.ModerationFilter{}, err
 	}
-	return s.store.ListModerationCases(ctx, workspaceID, sqlite.ModerationFilter{
+	return sqlite.ModerationFilter{
 		Status: filter.Status, CaseType: filter.CaseType, TargetType: filter.TargetType,
 		ReasonCategoryID: filter.ReasonCategoryID, Platform: filter.Platform, AccountID: filter.AccountID,
 		From: from, To: to, Query: strings.TrimSpace(filter.Query),
-	})
+	}, nil
 }
 
 func (s *Service) LinkDistribution(ctx context.Context, workspaceID, actor, caseID, distributionID string) (models.ModerationCase, error) {

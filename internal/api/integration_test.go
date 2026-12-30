@@ -525,9 +525,9 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("update link usage status = %d", status)
 	}
-	status, _, _ = doJSON("DELETE", "/api/v1/links/"+linkID, nil, csrf)
-	if status != http.StatusBadRequest {
-		t.Fatalf("delete used link status = %d", status)
+	status, body, _ = doJSON("DELETE", "/api/v1/links/"+linkID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "archived" {
+		t.Fatalf("delete used link should archive: %d %v", status, body)
 	}
 
 	publicResp, err := client.Get(server.URL + "/api/public/v1/refs/" + firstDistCode)
@@ -767,6 +767,111 @@ func TestSetupLoginSettingsAndBackup(t *testing.T) {
 	}
 	if !strings.Contains(resp.Header.Get("Content-Disposition"), "hanabi-backup-") {
 		t.Fatalf("content disposition = %q", resp.Header.Get("Content-Disposition"))
+	}
+
+	// Delete falls back to archive when references still exist.
+	status, body, _ = doJSON("DELETE", "/api/v1/moderation/categories/"+customReasonID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "deleted" {
+		t.Fatalf("delete unreferenced moderation category: %d %v", status, body)
+	}
+	status, body, _ = doJSON("DELETE", "/api/v1/moderation/categories/"+moderationReasonID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "archived" {
+		t.Fatalf("delete referenced moderation category: %d %v", status, body)
+	}
+
+	status, body, _ = doJSON("POST", "/api/v1/categories", map[string]any{"name": "Temporary"}, csrf)
+	if status != http.StatusCreated {
+		t.Fatalf("create temporary category: %d %v", status, body)
+	}
+	tempCategoryID := body["category"].(map[string]any)["id"].(string)
+	status, body, _ = doJSON("DELETE", "/api/v1/categories/"+tempCategoryID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "deleted" {
+		t.Fatalf("delete unreferenced category: %d %v", status, body)
+	}
+	status, body, _ = doJSON("DELETE", "/api/v1/categories/"+categoryID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "archived" {
+		t.Fatalf("delete referenced category: %d %v", status, body)
+	}
+	status, body, _ = doJSON("DELETE", "/api/v1/groups/"+groupID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "deleted" {
+		t.Fatalf("delete group: %d %v", status, body)
+	}
+	status, body, _ = doJSON("DELETE", "/api/v1/comments/"+commentID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "archived" {
+		t.Fatalf("delete referenced comment: %d %v", status, body)
+	}
+	status, body, _ = doJSON("DELETE", "/api/v1/social-accounts/"+accountID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "archived" {
+		t.Fatalf("delete referenced social account: %d %v", status, body)
+	}
+	status, body, _ = doJSON("DELETE", "/api/v1/accounts/"+profileID, nil, csrf)
+	if status != http.StatusOK || body["outcome"] != "archived" {
+		t.Fatalf("delete referenced profile: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/archive", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("archive list: %d %v", status, body)
+	}
+	archivedKeyFound := map[string]bool{}
+	for _, key := range []string{"profiles", "social_accounts", "account_categories", "account_groups", "links", "moderation_categories", "comments"} {
+		if _, ok := body[key].([]any); !ok {
+			t.Fatalf("archive key %s missing or not an array: %v", key, body)
+		}
+	}
+	for _, raw := range body["profiles"].([]any) {
+		if raw.(map[string]any)["id"] == profileID {
+			archivedKeyFound["profile"] = true
+		}
+	}
+	for _, raw := range body["social_accounts"].([]any) {
+		if raw.(map[string]any)["id"] == accountID {
+			archivedKeyFound["social_account"] = true
+		}
+	}
+	for _, raw := range body["account_categories"].([]any) {
+		if raw.(map[string]any)["id"] == categoryID {
+			archivedKeyFound["account_category"] = true
+		}
+	}
+	for _, raw := range body["links"].([]any) {
+		if raw.(map[string]any)["id"] == linkID {
+			archivedKeyFound["link"] = true
+		}
+	}
+	for _, raw := range body["moderation_categories"].([]any) {
+		if raw.(map[string]any)["id"] == moderationReasonID {
+			archivedKeyFound["moderation_category"] = true
+		}
+	}
+	for _, raw := range body["comments"].([]any) {
+		if raw.(map[string]any)["id"] == commentID {
+			archivedKeyFound["comment"] = true
+		}
+	}
+	for _, key := range []string{"profile", "social_account", "account_category", "link", "moderation_category", "comment"} {
+		if !archivedKeyFound[key] {
+			t.Fatalf("archive missing %s: %v", key, body)
+		}
+	}
+	status, body, _ = doJSON("PATCH", "/api/v1/categories/"+categoryID, map[string]any{
+		"name": "Promo", "archived": false,
+	}, csrf)
+	if status != http.StatusOK {
+		t.Fatalf("restore category: %d %v", status, body)
+	}
+	status, body, _ = doJSON("GET", "/api/v1/categories", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("list categories after restore: %d %v", status, body)
+	}
+	restoredCategory := false
+	for _, raw := range body["categories"].([]any) {
+		category := raw.(map[string]any)
+		if category["id"] == categoryID && category["archived"] == false {
+			restoredCategory = true
+		}
+	}
+	if !restoredCategory {
+		t.Fatalf("category was not restored: %v", body)
 	}
 
 	status, body, _ = doJSON("POST", "/api/v1/auth/logout", map[string]any{}, csrf)

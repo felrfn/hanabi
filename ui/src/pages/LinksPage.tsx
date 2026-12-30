@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
+import { type DeleteResult, deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage } from "src/core/i18n";
 import type { ModerationCase } from "src/core/moderation";
 import type { Link } from "src/core/publishing";
@@ -14,6 +15,7 @@ export function LinksPage() {
   const [editing, setEditing] = useState<Link | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const links = useQuery({
     queryKey: ["links"],
     queryFn: () => apiFetch<{ links: Link[] }>("/api/v1/links"),
@@ -58,9 +60,22 @@ export function LinksPage() {
           : intl.formatMessage({ id: "error.generic" }),
       ),
   });
-  const remove = useMutation({
-    mutationFn: (id: string) => apiJSON(`/api/v1/links/${id}`, "DELETE", undefined),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["links"] }),
+  const archive = useMutation({
+    mutationFn: (link: Link) =>
+      apiJSON(`/api/v1/links/${link.id}`, "PATCH", {
+        name: link.name,
+        url: link.url,
+        notes: link.notes,
+        archived: true,
+      }),
+    onSuccess: async () => {
+      setError("");
+      setNotice(intl.formatMessage({ id: "common.archived" }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["links"] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
+    },
     onError: (err) =>
       setError(
         err instanceof ApiError
@@ -68,12 +83,29 @@ export function LinksPage() {
           : intl.formatMessage({ id: "error.generic" }),
       ),
   });
+  const remove = useMutation({
+    mutationFn: (id: string) => apiFetch<DeleteResult>(`/api/v1/links/${id}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      setError("");
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["links"] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const activeLinks = (links.data?.links ?? []).filter((link) => !link.archived);
 
   return (
     <div className="hb-page">
       <div className="hb-page__header">
         <div>
-          <h2>{intl.formatMessage({ id: "nav.links" })}</h2>
           <p className="hb-muted">{intl.formatMessage({ id: "links.description" })}</p>
         </div>
         <Button
@@ -85,26 +117,26 @@ export function LinksPage() {
           {intl.formatMessage({ id: "links.create" })}
         </Button>
       </div>
+      {notice && (
+        <Alert variant="success" dismissible onClose={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
       {error && (
         <Alert variant="danger" dismissible onClose={() => setError("")}>
           {error}
         </Alert>
       )}
-      {links.data?.links.length === 0 ? (
+      {activeLinks.length === 0 ? (
         <div className="hb-card hb-empty">
           <p>{intl.formatMessage({ id: "links.empty" })}</p>
         </div>
       ) : (
         <div className="hb-account-grid">
-          {links.data?.links.map((link) => (
+          {activeLinks.map((link) => (
             <article key={link.id} className="hb-card">
               <div className="hb-card__title-row">
                 <h3>{link.name}</h3>
-                {link.archived && (
-                  <span className="hb-badge hb-badge--muted">
-                    {intl.formatMessage({ id: "links.form.archived" })}
-                  </span>
-                )}
                 {affectedLinkIDs.has(link.id) && (
                   <span className="hb-badge hb-badge--warning">
                     {intl.formatMessage({ id: "moderation.badge.affected" })}
@@ -131,21 +163,17 @@ export function LinksPage() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() =>
-                    save.mutate({
-                      id: link.id,
-                      name: link.name,
-                      url: link.url,
-                      notes: link.notes,
-                      archived: !link.archived,
-                    })
-                  }
+                  disabled={archive.isPending}
+                  onClick={() => archive.mutate(link)}
                 >
-                  {intl.formatMessage({
-                    id: link.archived ? "links.restore" : "links.archive",
-                  })}
+                  {intl.formatMessage({ id: "links.archive" })}
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => remove.mutate(link.id)}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(link.id)}
+                >
                   {intl.formatMessage({ id: "common.delete" })}
                 </Button>
               </div>
