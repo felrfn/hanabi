@@ -24,12 +24,13 @@ func (s *Store) IsSetup(ctx context.Context) (bool, error) {
 }
 
 type SetupRecord struct {
-	WorkspaceID  string
-	Workspace    string
-	AdminID      string
-	Username     string
-	PasswordHash string
-	MediaRoot    string
+	WorkspaceID       string
+	Workspace         string
+	AdminID           string
+	Username          string
+	PasswordHash      string
+	MediaRoot         string
+	CredentialKeyFile string
 }
 
 func (s *Store) CreateInitial(ctx context.Context, rec SetupRecord, now time.Time) error {
@@ -51,8 +52,8 @@ func (s *Store) CreateInitial(ctx context.Context, rec SetupRecord, now time.Tim
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO workspace_settings (workspace_id, media_root, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-		rec.WorkspaceID, rec.MediaRoot, ts, ts); err != nil {
+		`INSERT INTO workspace_settings (workspace_id, media_root, credential_key_file, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		rec.WorkspaceID, rec.MediaRoot, rec.CredentialKeyFile, ts, ts); err != nil {
 		return err
 	}
 	if err := seedModerationReasonsTx(ctx, tx, rec.WorkspaceID, ts); err != nil {
@@ -137,6 +138,7 @@ func (s *Store) WorkspaceSettings(ctx context.Context, workspaceID string) (mode
 	var rec struct {
 		WorkspaceID            string         `db:"workspace_id"`
 		MediaRoot              string         `db:"media_root"`
+		CredentialKeyFile      string         `db:"credential_key_file"`
 		MaxUploadBytes         int64          `db:"max_upload_bytes"`
 		AllowedMIMETypes       string         `db:"allowed_mime_types"`
 		UploadIntervalUnit     sql.NullString `db:"upload_interval_unit"`
@@ -145,7 +147,7 @@ func (s *Store) WorkspaceSettings(ctx context.Context, workspaceID string) (mode
 		UpdateDismissedVersion sql.NullString `db:"update_dismissed_version"`
 	}
 	err := s.Read.GetContext(ctx, &rec, `
-		SELECT workspace_id, media_root, max_upload_bytes, allowed_mime_types,
+		SELECT workspace_id, media_root, credential_key_file, max_upload_bytes, allowed_mime_types,
 		       upload_interval_unit, upload_interval_value, update_check_enabled,
 		       update_dismissed_version
 		FROM workspace_settings WHERE workspace_id = ?`, workspaceID)
@@ -158,6 +160,7 @@ func (s *Store) WorkspaceSettings(ctx context.Context, workspaceID string) (mode
 	return models.WorkspaceSettings{
 		WorkspaceID:            rec.WorkspaceID,
 		MediaRoot:              rec.MediaRoot,
+		CredentialKeyFile:      rec.CredentialKeyFile,
 		MaxUploadBytes:         rec.MaxUploadBytes,
 		AllowedMIMETypes:       rec.AllowedMIMETypes,
 		UploadIntervalUnit:     rec.UploadIntervalUnit.String,

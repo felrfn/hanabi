@@ -69,6 +69,12 @@ func Validate(targets Targets) error {
 	if withinPath(targets.CredentialKeyFile, mediaRoot) {
 		return errors.New("refusing to reset media root that contains the credential key")
 	}
+	if targets.ConfigFile != "" && withinPath(targets.ConfigFile, mediaRoot) {
+		return errors.New("refusing to reset media root that contains the configuration file")
+	}
+	if targets.SessionKeyFile != "" && withinPath(targets.SessionKeyFile, mediaRoot) {
+		return errors.New("refusing to reset media root that contains the session key")
+	}
 	if targets.PluginsDir != "" {
 		if err := validateDirectory(targets.PluginsDir, "plugins directory"); err != nil {
 			return err

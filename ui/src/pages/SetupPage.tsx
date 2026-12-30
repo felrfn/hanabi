@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, Button, Form } from "react-bootstrap";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useNavigate } from "react-router-dom";
+import { PathBrowserModal } from "src/components/Setup/PathBrowserModal";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { useErrorMessage } from "src/core/i18n";
-import { anyCloudSyncPath } from "src/core/paths";
+import { anyCloudSyncPath, basenameServerPath, parentServerPath } from "src/core/paths";
 
 type SetupStatus = {
   configured: boolean;
@@ -47,18 +48,23 @@ export function SetupPage() {
   const [result, setResult] = useState<SetupResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [browser, setBrowser] = useState<{
+    field: "media_root" | "credential_key_file";
+  } | null>(null);
+  const initializedDefaults = useRef(false);
 
   useEffect(() => {
     if (status.data?.configured && !result) navigate("/login", { replace: true });
   }, [navigate, result, status.data]);
 
   useEffect(() => {
-    if (!status.data || status.data.configured) return;
+    if (!status.data || status.data.configured || initializedDefaults.current) return;
+    initializedDefaults.current = true;
     setForm((current) => ({
       ...current,
-      media_root: current.media_root || status.data.default_media_root || "",
+      media_root: current.media_root || status.data?.default_media_root || "",
       credential_key_file:
-        current.credential_key_file || status.data.default_credential_key_file || "",
+        current.credential_key_file || status.data?.default_credential_key_file || "",
     }));
   }, [status.data]);
 
@@ -147,6 +153,16 @@ export function SetupPage() {
   }
 
   const submitError = mutation.error instanceof ApiError ? mutation.error : null;
+  const defaultMediaRoot = status.data?.default_media_root ?? "";
+  const defaultKeyFile = status.data?.default_credential_key_file ?? "";
+  const pathsChanged =
+    (defaultMediaRoot !== "" && form.media_root !== defaultMediaRoot) ||
+    (defaultKeyFile !== "" && form.credential_key_file !== defaultKeyFile);
+
+  const browserInitialPath =
+    browser?.field === "media_root"
+      ? form.media_root.trim() || defaultMediaRoot || "~"
+      : parentServerPath(form.credential_key_file || defaultKeyFile);
 
   return (
     <main className="hb-auth-page">
@@ -221,25 +237,78 @@ export function SetupPage() {
                 {intl.formatMessage({ id: "setup.mediaRoot" })}
                 <RequiredMark />
               </Form.Label>
-              <Form.Control
-                value={form.media_root}
-                onChange={(event) => update("media_root", event.target.value)}
-                readOnly
-                required
-              />
+              <div className="hb-path-input">
+                <Form.Control
+                  value={form.media_root}
+                  onChange={(event) => update("media_root", event.target.value)}
+                  placeholder={defaultMediaRoot}
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  onClick={() => setBrowser({ field: "media_root" })}
+                >
+                  {intl.formatMessage({ id: "setup.browse" })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  disabled={!defaultMediaRoot || form.media_root === defaultMediaRoot}
+                  onClick={() => update("media_root", defaultMediaRoot)}
+                >
+                  {intl.formatMessage({ id: "setup.useDefault" })}
+                </Button>
+              </div>
+              <Form.Text>{intl.formatMessage({ id: "setup.pathsHelp" })}</Form.Text>
             </Form.Group>
             <Form.Group controlId="setup-key-file">
               <Form.Label>
                 {intl.formatMessage({ id: "setup.credentialKeyFile" })}
                 <RequiredMark />
               </Form.Label>
-              <Form.Control
-                value={form.credential_key_file}
-                onChange={(event) => update("credential_key_file", event.target.value)}
-                readOnly
-                required
-              />
+              <div className="hb-path-input">
+                <Form.Control
+                  value={form.credential_key_file}
+                  onChange={(event) => update("credential_key_file", event.target.value)}
+                  placeholder={defaultKeyFile}
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  onClick={() => setBrowser({ field: "credential_key_file" })}
+                >
+                  {intl.formatMessage({ id: "setup.browse" })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  disabled={!defaultKeyFile || form.credential_key_file === defaultKeyFile}
+                  onClick={() => update("credential_key_file", defaultKeyFile)}
+                >
+                  {intl.formatMessage({ id: "setup.useDefault" })}
+                </Button>
+              </div>
+              <Form.Text>{intl.formatMessage({ id: "setup.pathsHelp" })}</Form.Text>
             </Form.Group>
+          </div>
+          <div className="hb-toolbar">
+            <Button
+              type="button"
+              variant="outline-secondary"
+              size="sm"
+              disabled={!pathsChanged}
+              onClick={() =>
+                setForm((current) => ({
+                  ...current,
+                  media_root: defaultMediaRoot,
+                  credential_key_file: defaultKeyFile,
+                }))
+              }
+            >
+              {intl.formatMessage({ id: "setup.resetPaths" })}
+            </Button>
           </div>
           {status.data && (
             <>
@@ -253,6 +322,7 @@ export function SetupPage() {
                   {intl.formatMessage({ id: "settings.locations.cloudWarning" })}
                 </Alert>
               )}
+              <h3 className="hb-subheading">{intl.formatMessage({ id: "setup.processPaths" })}</h3>
               <dl className="hb-location-list">
                 <dt>{intl.formatMessage({ id: "setup.dataDir" })}</dt>
                 <dd>{status.data.data_dir}</dd>
@@ -271,6 +341,28 @@ export function SetupPage() {
           <FormattedMessage id="settings.language.help" />
         </p>
       </section>
+      {browser && (
+        <PathBrowserModal
+          mode={browser.field === "media_root" ? "directory" : "file"}
+          title={intl.formatMessage({
+            id:
+              browser.field === "media_root"
+                ? "setup.browser.mediaTitle"
+                : "setup.browser.keyTitle",
+          })}
+          initialPath={browserInitialPath}
+          initialFilename={
+            browser.field === "credential_key_file"
+              ? basenameServerPath(form.credential_key_file) || "credential.key"
+              : undefined
+          }
+          onSelect={(path) => {
+            update(browser.field, path);
+            setBrowser(null);
+          }}
+          onHide={() => setBrowser(null)}
+        />
+      )}
     </main>
   );
 }

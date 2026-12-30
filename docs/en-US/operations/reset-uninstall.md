@@ -14,6 +14,8 @@ Reset keeps the binary and process configuration, but removes managed runtime da
 
 The process configuration file is preserved. Backups created outside the managed data, media, and configuration paths are also preserved.
 
+Media root and credential key path selected during setup are stored with the workspace settings. Reset and uninstall use those stored paths before falling back to process configuration when the database is absent.
+
 There are two ways to reset data.
 
 ### From Settings

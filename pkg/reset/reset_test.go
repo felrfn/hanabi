@@ -122,6 +122,11 @@ func TestValidateRejectsUnsafePaths(t *testing.T) {
 	if err := Validate(targets); err == nil {
 		t.Fatal("media root containing database should be rejected")
 	}
+	targets, _ = fixture(t)
+	targets.MediaRoot = targets.ConfigDir
+	if err := Validate(targets); err == nil {
+		t.Fatal("media root containing config and session key should be rejected")
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

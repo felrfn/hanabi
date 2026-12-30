@@ -64,6 +64,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/health", s.handleHealth)
 
 		r.Get("/setup/status", s.handleSetupStatus)
+		r.Get("/setup/browse", s.handleSetupBrowse)
 		r.Post("/setup", s.handleSetup)
 
 		r.Get("/auth/session", s.handleSession)

@@ -84,16 +84,21 @@ func (s *Service) Setup(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	mediaRoot, err := filepath.Abs(req.MediaRoot)
-	if err != nil {
-		return Result{}, fmt.Errorf("resolve media root: %w", err)
-	}
-	keyFile, err := filepath.Abs(req.CredentialKeyFile)
-	if err != nil {
-		return Result{}, fmt.Errorf("resolve credential key path: %w", err)
-	}
-	if mediaRoot == "" || keyFile == "" {
+	rawMediaRoot := strings.TrimSpace(req.MediaRoot)
+	rawKeyFile := strings.TrimSpace(req.CredentialKeyFile)
+	if rawMediaRoot == "" || rawKeyFile == "" {
 		return Result{}, errors.New("media root and credential key path are required")
+	}
+	if !filepath.IsAbs(rawMediaRoot) || !filepath.IsAbs(rawKeyFile) {
+		return Result{}, errors.New("media root and credential key path must be absolute")
+	}
+	mediaRoot := filepath.Clean(rawMediaRoot)
+	keyFile := filepath.Clean(rawKeyFile)
+	if isFilesystemRoot(mediaRoot) {
+		return Result{}, errors.New("media root cannot be the filesystem root")
+	}
+	if isFilesystemRoot(keyFile) {
+		return Result{}, errors.New("credential key path must be a file")
 	}
 	if isWithin(keyFile, mediaRoot) {
 		return Result{}, errors.New("credential key file must be outside media root")
@@ -104,7 +109,10 @@ func (s *Service) Setup(ctx context.Context, req Request) (Result, error) {
 	if err := os.MkdirAll(filepath.Dir(keyFile), 0o700); err != nil {
 		return Result{}, fmt.Errorf("create credential key directory: %w", err)
 	}
-	if _, err := os.Stat(keyFile); err == nil {
+	if info, err := os.Lstat(keyFile); err == nil {
+		if info.IsDir() {
+			return Result{}, errors.New("credential key path must be a file")
+		}
 		return Result{}, errors.New("credential key file already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Result{}, fmt.Errorf("inspect credential key file: %w", err)
@@ -130,12 +138,13 @@ func (s *Service) Setup(ctx context.Context, req Request) (Result, error) {
 	}
 
 	rec := sqlite.SetupRecord{
-		WorkspaceID:  uuid.NewString(),
-		Workspace:    workspaceName,
-		AdminID:      uuid.NewString(),
-		Username:     username,
-		PasswordHash: hash,
-		MediaRoot:    mediaRoot,
+		WorkspaceID:       uuid.NewString(),
+		Workspace:         workspaceName,
+		AdminID:           uuid.NewString(),
+		Username:          username,
+		PasswordHash:      hash,
+		MediaRoot:         mediaRoot,
+		CredentialKeyFile: keyFile,
 	}
 	if err := s.store.CreateInitial(ctx, rec, time.Now()); err != nil {
 		_ = os.Remove(keyFile)
@@ -157,4 +166,9 @@ func isWithin(path, root string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func isFilesystemRoot(path string) bool {
+	clean := filepath.Clean(path)
+	return clean == string(filepath.Separator) || filepath.Dir(clean) == clean
 }

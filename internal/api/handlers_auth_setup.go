@@ -8,6 +8,7 @@ import (
 
 	"github.com/felrfn/hanabi/pkg/auth"
 	"github.com/felrfn/hanabi/pkg/models"
+	"github.com/felrfn/hanabi/pkg/reset"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
 )
@@ -45,15 +46,31 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.CredentialKeyFile) == "" {
 		req.CredentialKeyFile = s.cfg.CredentialKeyFile
 	}
-	mediaRoot, mediaErr := filepath.Abs(req.MediaRoot)
-	keyFile, keyErr := filepath.Abs(req.CredentialKeyFile)
-	if mediaErr != nil || keyErr != nil || mediaRoot != s.cfg.MediaRoot || keyFile != s.cfg.CredentialKeyFile {
-		writeError(w, http.StatusBadRequest, "setup_invalid", "media root and credential key path must match process configuration")
+	req.MediaRoot = strings.TrimSpace(req.MediaRoot)
+	req.CredentialKeyFile = strings.TrimSpace(req.CredentialKeyFile)
+	if !filepath.IsAbs(req.MediaRoot) || !filepath.IsAbs(req.CredentialKeyFile) {
+		writeFieldError(w, http.StatusBadRequest, "setup_invalid_path", "media root and credential key path must be absolute", map[string]string{
+			"media_root":          "path must be absolute",
+			"credential_key_file": "path must be absolute",
+		})
+		return
+	}
+	targets := resetTargetsFromConfig(configView{
+		DataDir: s.cfg.DataDir, ConfigDir: s.cfg.ConfigDir, ConfigFile: s.cfg.ConfigFile,
+		DatabasePath: s.cfg.DatabasePath, MediaRoot: filepath.Clean(req.MediaRoot),
+		CredentialKeyFile: filepath.Clean(req.CredentialKeyFile),
+	})
+	if err := reset.Validate(targets); err != nil {
+		writeError(w, http.StatusBadRequest, "setup_invalid_path", err.Error())
 		return
 	}
 	result, err := s.setup.Setup(r.Context(), req)
 	switch {
 	case err == nil:
+		if s.vault != nil {
+			s.vault.SetKeyPath(result.CredentialKeyFile)
+			_ = s.vault.Load()
+		}
 		writeJSON(w, http.StatusCreated, result)
 	case errors.Is(err, setup.ErrAlreadySetup):
 		writeError(w, http.StatusConflict, "setup_completed", "setup already completed")

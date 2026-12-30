@@ -15,6 +15,7 @@ type Workspace struct {
 type WorkspaceSettings struct {
 	WorkspaceID            string
 	MediaRoot              string
+	CredentialKeyFile      string
 	MaxUploadBytes         int64
 	AllowedMIMETypes       string
 	UploadIntervalUnit     string

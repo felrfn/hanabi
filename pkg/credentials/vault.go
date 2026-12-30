@@ -42,6 +42,13 @@ func (v *Vault) Clear() {
 	v.key = nil
 }
 
+func (v *Vault) SetKeyPath(path string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.keyPath = path
+	v.key = nil
+}
+
 func (v *Vault) Encrypt(plaintext string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()

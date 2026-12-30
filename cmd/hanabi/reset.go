@@ -10,6 +10,7 @@ import (
 
 	"github.com/felrfn/hanabi/internal/config"
 	"github.com/felrfn/hanabi/pkg/reset"
+	"github.com/felrfn/hanabi/pkg/sqlite"
 )
 
 func runReset(args []string) error {
@@ -86,13 +87,23 @@ func resetTargets(cfg config.Config) reset.Targets {
 	if cfg.DataDir != "" {
 		pluginsDir = filepath.Join(cfg.DataDir, "plugins")
 	}
+	mediaRoot := cfg.MediaRoot
+	credentialKeyFile := cfg.CredentialKeyFile
+	if storedMedia, storedKey, err := sqlite.StoredLocationPaths(cfg.DatabasePath); err == nil {
+		if storedMedia != "" {
+			mediaRoot = storedMedia
+		}
+		if storedKey != "" {
+			credentialKeyFile = storedKey
+		}
+	}
 	return reset.Targets{
 		DataDir:           cfg.DataDir,
 		ConfigDir:         cfg.ConfigDir,
 		ConfigFile:        cfg.ConfigFile,
 		DatabasePath:      cfg.DatabasePath,
-		MediaRoot:         cfg.MediaRoot,
-		CredentialKeyFile: cfg.CredentialKeyFile,
+		MediaRoot:         mediaRoot,
+		CredentialKeyFile: credentialKeyFile,
 		SessionKeyFile:    sessionKey,
 		PluginsDir:        pluginsDir,
 	}

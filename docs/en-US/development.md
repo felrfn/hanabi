@@ -42,7 +42,7 @@ The development container seeds an initial admin when the database is empty:
 
 The seeded admin is only created when `HANABI_DEV_SEED=true`. Production images do not seed an admin and require `/setup`.
 
-For local runs without the development container, `/setup` remains the way to create the first admin. Setup is available only until the first workspace and admin exist; expose the instance only to trusted networks until setup is complete.
+For local runs without the development container, `/setup` remains the way to create the first admin. Setup is available only until the first workspace and admin exist; expose the instance only to trusted networks until setup is complete. The media root and credential key path are editable during setup, with default reset and a server-side folder browser. See [Initial setup](operations/setup.md).
 
 ## Development container
 

@@ -100,7 +100,13 @@ func runServe(args []string) error {
 		return err
 	}
 	authSvc := auth.NewService(store)
-	vault := credentials.NewVault(cfg.CredentialKeyFile)
+	keyFile := cfg.CredentialKeyFile
+	if workspaceID, findErr := store.FirstWorkspaceID(context.Background()); findErr == nil {
+		if settings, settingsErr := store.WorkspaceSettings(context.Background(), workspaceID); settingsErr == nil && settings.CredentialKeyFile != "" {
+			keyFile = settings.CredentialKeyFile
+		}
+	}
+	vault := credentials.NewVault(keyFile)
 	if err := vault.Load(); err != nil {
 		log.Printf("credential vault locked: %v", err)
 	}

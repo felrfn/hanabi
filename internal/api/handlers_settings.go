@@ -27,15 +27,23 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load settings")
 		return
 	}
+	mediaRoot := settings.MediaRoot
+	if mediaRoot == "" {
+		mediaRoot = s.cfg.MediaRoot
+	}
+	keyFile := settings.CredentialKeyFile
+	if keyFile == "" {
+		keyFile = s.cfg.CredentialKeyFile
+	}
 	keyAvailable := false
-	if _, err := os.Stat(s.cfg.CredentialKeyFile); err == nil {
+	if _, err := os.Stat(keyFile); err == nil {
 		keyAvailable = true
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"workspace": map[string]any{"name": workspaceName},
 		"admin":     map[string]any{"username": admin.Username},
 		"settings": map[string]any{
-			"media_root":            settings.MediaRoot,
+			"media_root":            mediaRoot,
 			"max_upload_bytes":      settings.MaxUploadBytes,
 			"allowed_mime_types":    settings.AllowedMIMETypes,
 			"upload_interval_unit":  settings.UploadIntervalUnit,
@@ -46,12 +54,12 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			"data_dir":            s.cfg.DataDir,
 			"config_dir":          s.cfg.ConfigDir,
 			"database_path":       s.cfg.DatabasePath,
-			"media_root":          settings.MediaRoot,
-			"credential_key_file": s.cfg.CredentialKeyFile,
+			"media_root":          mediaRoot,
+			"credential_key_file": keyFile,
 		},
 		"credential_key": map[string]any{
 			"available": keyAvailable,
-			"path":      s.cfg.CredentialKeyFile,
+			"path":      keyFile,
 		},
 		"version": s.version,
 	})

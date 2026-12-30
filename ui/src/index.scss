@@ -239,6 +239,29 @@ a {
   margin-bottom: 16px;
 }
 
+.hb-path-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  .form-control {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+}
+
+.hb-browser-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.hb-browser-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
 .hb-subheading {
   font-size: 16px;
   font-weight: 600;

@@ -4,6 +4,19 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
 
+  const mediaInput = page.locator("#setup-media-root");
+  const keyInput = page.locator("#setup-key-file");
+  await expect(mediaInput).not.toHaveAttribute("readonly", /.*/);
+  await expect(keyInput).not.toHaveAttribute("readonly", /.*/);
+  const defaultMedia = await mediaInput.inputValue();
+  await mediaInput.fill("/tmp/hanabi-wrong-media");
+  await page.getByRole("button", { name: "Use default" }).first().click();
+  await expect(mediaInput).toHaveValue(defaultMedia);
+  await page.getByRole("button", { name: "Browse" }).first().click();
+  await expect(page.getByRole("heading", { name: "Choose media root" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use this folder" })).toBeEnabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
   await page.locator("#setup-workspace").fill("E2E Workspace");
   await page.locator("#setup-username").fill("admin");
   await page.locator("#setup-password").fill("password123");

@@ -70,13 +70,19 @@ func (s *Server) handleResetData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mediaRoot := s.cfg.MediaRoot
-	if settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID); err == nil && settings.MediaRoot != "" {
-		mediaRoot = settings.MediaRoot
+	keyFile := s.cfg.CredentialKeyFile
+	if settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID); err == nil {
+		if settings.MediaRoot != "" {
+			mediaRoot = settings.MediaRoot
+		}
+		if settings.CredentialKeyFile != "" {
+			keyFile = settings.CredentialKeyFile
+		}
 	}
 	targets := resetTargetsFromConfig(configView{
 		DataDir: s.cfg.DataDir, ConfigDir: s.cfg.ConfigDir, ConfigFile: s.cfg.ConfigFile,
 		DatabasePath: s.cfg.DatabasePath, MediaRoot: mediaRoot,
-		CredentialKeyFile: s.cfg.CredentialKeyFile,
+		CredentialKeyFile: keyFile,
 	})
 	if err := reset.Validate(targets); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_reset_path", err.Error())
@@ -100,7 +106,7 @@ func (s *Server) handleResetData(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.Adopt(reopened)
 	if s.vault != nil {
-		s.vault.Clear()
+		s.vault.SetKeyPath(s.cfg.CredentialKeyFile)
 	}
 	_ = s.sessions.Logout(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"reset": true, "setup_required": true})
