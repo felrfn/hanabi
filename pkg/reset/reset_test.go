@@ -33,7 +33,7 @@ func fixture(t *testing.T) (Targets, map[string]string) {
 	for name, path := range paths {
 		content := "data"
 		if name == "config" {
-			content = "listen_addr: 127.0.0.1:8080\n"
+			content = "listen_addr: 127.0.0.1:9090\n"
 		}
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)

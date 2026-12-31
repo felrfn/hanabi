@@ -52,6 +52,8 @@ Development uses container `hanabi-dev` and separate volumes. It never uses the 
 make dev
 ```
 
+The development container is available at `http://127.0.0.1:9090`. The Vite dev server runs at `http://127.0.0.1:9091` and proxies `/api` to port `9090`.
+
 The default development setup creates the seeded admin automatically. After resetting development data, restart the container to seed the admin again or complete `/setup` manually.
 
 ## Validation

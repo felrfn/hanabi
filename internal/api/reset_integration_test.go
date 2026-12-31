@@ -43,7 +43,7 @@ func TestResetDataEndpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(cfg.ConfigFile, []byte("listen_addr: 127.0.0.1:8080\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfg.ConfigFile, []byte("listen_addr: 127.0.0.1:9090\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(cfg.ConfigDir, "session.key"), []byte("session"), 0o600); err != nil {

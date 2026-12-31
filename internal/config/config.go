@@ -27,7 +27,7 @@ type Config struct {
 
 func Defaults() Config {
 	return Config{
-		ListenAddr: "127.0.0.1:8080",
+		ListenAddr: "127.0.0.1:9090",
 		UpdateRepo: "",
 	}
 }
@@ -147,7 +147,7 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 }
 
 func defaultListen() string {
-	return "127.0.0.1:8080"
+	return "127.0.0.1:9090"
 }
 
 func cleanPath(path string) string {
