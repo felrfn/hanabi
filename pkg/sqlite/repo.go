@@ -52,7 +52,7 @@ func (s *Store) CreateInitial(ctx context.Context, rec SetupRecord, now time.Tim
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO workspace_settings (workspace_id, media_root, credential_key_file, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO workspace_settings (workspace_id, media_root, credential_key_file, max_upload_bytes, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)`,
 		rec.WorkspaceID, rec.MediaRoot, rec.CredentialKeyFile, ts, ts); err != nil {
 		return err
 	}

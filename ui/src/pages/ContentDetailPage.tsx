@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ContentCommentsSection } from "src/components/Content/ContentCommentsSection";
 import { MediaUploader } from "src/components/MediaUploader/MediaUploader";
+import { Avatar } from "src/components/Shared/Avatar/Avatar";
 import { ClickableCode } from "src/components/Shared/ClickableCode";
 import { MediaPreview } from "src/components/Shared/MediaPreview";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
-import type { AccountGroup, AccountProfile, Platform } from "src/core/accounts";
+import type { AccountGroup, AccountProfile, Platform, SocialAccount } from "src/core/accounts";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import {
   type ContentItem,
@@ -17,6 +18,8 @@ import {
   type MediaAsset,
   mediaAssets,
 } from "src/core/content";
+import type { DeleteResult } from "src/core/deletion";
+import { deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage } from "src/core/i18n";
 import { useTimeZone } from "src/core/timezone";
 
@@ -26,6 +29,7 @@ export function ContentDetailPage() {
   const intl = useIntl();
   const errorMessage = useErrorMessage();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { contentId } = useParams();
   const [tab, setTab] = useState<Tab>("source");
   const [notice, setNotice] = useState("");
@@ -59,18 +63,35 @@ export function ContentDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
     ]);
   };
-  const addAllToCart = useMutation({
-    mutationFn: async () => {
-      const targets = (content.data?.content.distributions ?? []).filter(
-        (distribution) => distribution.stage === "plan",
-      );
-      for (const distribution of targets) {
-        await apiJSON(`/api/v1/distributions/${distribution.id}`, "PATCH", { stage: "cart" });
-      }
-    },
+  const archiveContent = useMutation({
+    mutationFn: () =>
+      apiJSON(`/api/v1/contents/${contentId}`, "PATCH", {
+        title: content.data?.content.title ?? "",
+        archived: true,
+      }),
     onSuccess: async () => {
-      setNotice(intl.formatMessage({ id: "common.saved" }));
-      await refresh();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contents"] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
+      navigate("/content");
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const deleteContent = useMutation({
+    mutationFn: () => apiFetch<DeleteResult>(`/api/v1/contents/${contentId}`, { method: "DELETE" }),
+    onSuccess: async (result) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contents"] }),
+        queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      ]);
+      setNotice(deletionOutcomeMessage(intl, result.outcome));
+      navigate("/content");
     },
     onError: (err) =>
       setError(
@@ -91,9 +112,14 @@ export function ContentDetailPage() {
   return (
     <div className="hb-page">
       <div className="hb-page__header">
-        <div>
-          <h2>{item.title}</h2>
-          <p className="hb-muted">
+        <div className="hb-content-title-block">
+          <ContentTitleEditor
+            item={item}
+            onSaved={refresh}
+            onError={setError}
+            errorMessage={errorMessage}
+          />
+          <p className="hb-muted mb-0">
             {intl.formatMessage({ id: "content.publicCode" })}:{" "}
             <ClickableCode value={item.public_code} />
           </p>
@@ -135,6 +161,7 @@ export function ContentDetailPage() {
       {tab === "source" && (
         <>
           <SourceEditor
+            key={item.id}
             item={item}
             onSaved={refresh}
             onNotice={setNotice}
@@ -179,41 +206,51 @@ export function ContentDetailPage() {
 
       {tab === "targets" && (
         <section className="hb-page">
-          <div className="hb-toolbar hb-actions hb-actions--wrap">
+          <div className="hb-toolbar">
             <Button onClick={() => setTargetModal(true)}>
               {intl.formatMessage({ id: "content.addTargets" })}
             </Button>
-            {item.distributions.some((distribution) => distribution.stage === "plan") && (
-              <Button
-                variant="secondary"
-                disabled={addAllToCart.isPending}
-                onClick={() => addAllToCart.mutate()}
-              >
-                {intl.formatMessage({ id: "content.addAllToCart" })}
-              </Button>
-            )}
           </div>
           {item.distributions.length === 0 ? (
             <div className="hb-card hb-empty">
               <p>{intl.formatMessage({ id: "content.noTargets" })}</p>
             </div>
           ) : (
-            <div className="hb-card">
-              {item.distributions.map((distribution) => (
-                <DistributionRow
-                  key={distribution.id}
-                  distribution={distribution}
-                  contentPublicCode={item.public_code}
-                  platformName={platformName}
-                  onChanged={refresh}
-                  onNotice={setNotice}
-                  onError={setError}
-                />
-              ))}
-            </div>
+            <TargetGroups
+              distributions={item.distributions}
+              groups={groups.data?.groups ?? []}
+              profiles={profiles.data?.profiles ?? []}
+              platformName={platformName}
+              onChanged={refresh}
+              onNotice={setNotice}
+              onError={setError}
+            />
           )}
         </section>
       )}
+
+      <section className="hb-card hb-danger-zone">
+        <div className="hb-actions hb-actions--wrap">
+          <Button
+            variant="secondary"
+            disabled={archiveContent.isPending}
+            onClick={() => archiveContent.mutate()}
+          >
+            {intl.formatMessage({ id: "common.archive" })}
+          </Button>
+          <Button
+            variant="danger"
+            disabled={deleteContent.isPending}
+            onClick={() => {
+              if (window.confirm(intl.formatMessage({ id: "content.deleteConfirm" }))) {
+                deleteContent.mutate();
+              }
+            }}
+          >
+            {intl.formatMessage({ id: "common.delete" })}
+          </Button>
+        </div>
+      </section>
 
       {variantModal && (
         <VariantModal
@@ -248,6 +285,50 @@ export function ContentDetailPage() {
   );
 }
 
+function ContentTitleEditor({
+  item,
+  onSaved,
+  onError,
+  errorMessage,
+}: {
+  item: ContentItem;
+  onSaved: () => Promise<void>;
+  onError: (message: string) => void;
+  errorMessage: (code?: string, fallback?: string) => string;
+}) {
+  const intl = useIntl();
+  const [title, setTitle] = useState(item.title);
+  const save = useMutation({
+    mutationFn: (nextTitle: string) =>
+      apiJSON(`/api/v1/contents/${item.id}`, "PATCH", { title: nextTitle }),
+    onSuccess: onSaved,
+    onError: (err) => {
+      setTitle(item.title);
+      onError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      );
+    },
+  });
+  return (
+    <Form.Control
+      className="hb-title-input"
+      value={title}
+      aria-label={intl.formatMessage({ id: "content.form.title" })}
+      onChange={(event) => setTitle(event.target.value)}
+      onBlur={() => {
+        const trimmed = title.trim();
+        if (trimmed && trimmed !== item.title) {
+          save.mutate(trimmed);
+        } else if (!trimmed) {
+          setTitle(item.title);
+        }
+      }}
+    />
+  );
+}
+
 function SourceEditor({
   item,
   onSaved,
@@ -262,20 +343,13 @@ function SourceEditor({
   errorMessage: (code?: string, fallback?: string) => string;
 }) {
   const intl = useIntl();
-  const [title, setTitle] = useState(item.title);
   const [caption, setCaption] = useState(item.caption);
   const [notes, setNotes] = useState(item.notes);
   const [media, setMedia] = useState<MediaAsset[]>(mediaAssets(item.media));
-  useEffect(() => {
-    setTitle(item.title);
-    setCaption(item.caption);
-    setNotes(item.notes);
-    setMedia(mediaAssets(item.media));
-  }, [item]);
   const save = useMutation({
     mutationFn: () =>
       apiJSON(`/api/v1/contents/${item.id}`, "PATCH", {
-        title,
+        title: item.title,
         caption,
         notes,
         media_ids: media.map((asset) => asset.id),
@@ -293,13 +367,7 @@ function SourceEditor({
   });
   return (
     <section className="hb-card hb-post-editor">
-      <Form.Control
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        aria-label={intl.formatMessage({ id: "content.form.title" })}
-        placeholder={intl.formatMessage({ id: "content.form.title" })}
-        className="mb-2"
-      />
+      <MediaUploader value={media} onChange={setMedia} />
       <Form.Control
         as="textarea"
         rows={4}
@@ -307,9 +375,8 @@ function SourceEditor({
         onChange={(event) => setCaption(event.target.value)}
         aria-label={intl.formatMessage({ id: "content.form.caption" })}
         placeholder={intl.formatMessage({ id: "content.form.caption" })}
-        className="mb-2"
+        className="mt-3 mb-2"
       />
-      <MediaUploader value={media} onChange={setMedia} />
       <Form.Control
         as="textarea"
         rows={2}
@@ -317,7 +384,6 @@ function SourceEditor({
         onChange={(event) => setNotes(event.target.value)}
         aria-label={intl.formatMessage({ id: "content.form.notes" })}
         placeholder={intl.formatMessage({ id: "content.form.notes" })}
-        className="mt-3"
       />
       <div className="hb-form-actions">
         <Button disabled={save.isPending} onClick={() => save.mutate()}>
@@ -325,6 +391,64 @@ function SourceEditor({
         </Button>
       </div>
     </section>
+  );
+}
+
+function TargetGroups({
+  distributions,
+  groups,
+  profiles,
+  platformName,
+  onChanged,
+  onNotice,
+  onError,
+}: {
+  distributions: Distribution[];
+  groups: AccountGroup[];
+  profiles: AccountProfile[];
+  platformName: (id: string) => string;
+  onChanged: () => Promise<void>;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const intl = useIntl();
+  const accounts = new Map<string, { account: SocialAccount; profileName: string }>();
+  for (const profile of profiles) {
+    for (const account of profile.social_accounts) {
+      accounts.set(account.id, { account, profileName: profile.name });
+    }
+  }
+  const sortedGroups = [...groups].sort((a, b) => a.name.localeCompare(b.name));
+  const ungroupedLabel = intl.formatMessage({ id: "content.noGroup" });
+  const grouped = new Map<string, Distribution[]>();
+  for (const distribution of distributions) {
+    const group = sortedGroups.find((item) =>
+      item.account_ids.includes(distribution.social_account_id),
+    );
+    const name = group?.name ?? distribution.target_group_names?.[0] ?? ungroupedLabel;
+    const list = grouped.get(name) ?? [];
+    list.push(distribution);
+    grouped.set(name, list);
+  }
+  return (
+    <div className="hb-target-groups">
+      {Array.from(grouped.entries()).map(([groupName, items]) => (
+        <section key={groupName} className="hb-card hb-target-group">
+          <h3>{groupName}</h3>
+          {items.map((distribution) => (
+            <DistributionRow
+              key={distribution.id}
+              distribution={distribution}
+              accountInfo={accounts.get(distribution.social_account_id)}
+              platformName={platformName}
+              onChanged={onChanged}
+              onNotice={onNotice}
+              onError={onError}
+            />
+          ))}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -347,14 +471,14 @@ function MediaGallery({ items }: { items: Array<{ id: string; media: MediaAsset 
 
 function DistributionRow({
   distribution,
-  contentPublicCode,
+  accountInfo,
   platformName,
   onChanged,
   onNotice,
   onError,
 }: {
   distribution: Distribution;
-  contentPublicCode: string;
+  accountInfo?: { account: SocialAccount; profileName: string };
   platformName: (id: string) => string;
   onChanged: () => Promise<void>;
   onNotice: (message: string) => void;
@@ -407,95 +531,73 @@ function DistributionRow({
       ),
   });
 
+  const accountName =
+    distribution.account_handle ||
+    distribution.account_name ||
+    distribution.social_account_id.slice(0, 8);
   return (
     <div className="hb-distribution-row">
       <div className="hb-distribution-row__main">
-        <strong>{platformName(distribution.platform)}</strong>
-        <span>{distribution.account_handle || distribution.account_name}</span>
-        {distribution.target_group_names?.map((name) => (
-          <span className="hb-badge hb-badge--muted" key={name}>
-            {name}
-          </span>
-        ))}
-        <span className="hb-badge hb-badge--muted">
-          {intl.formatMessage({ id: `content.stage.${distribution.stage}` })}
-        </span>
-        <span className="hb-muted">
-          {intl.formatMessage({ id: "content.queuePosition" })}: {distribution.queue_position}
-        </span>
+        <Avatar src={accountInfo?.account.avatar_url} name={accountName} size={38} />
+        <div>
+          <strong>{accountName}</strong>
+          <div className="hb-muted hb-distribution-row__platform">
+            {platformName(distribution.platform)}
+            {accountInfo?.profileName ? ` · ${accountInfo.profileName}` : ""}
+          </div>
+        </div>
       </div>
-      <div className="hb-chip-row">
-        <span className="hb-muted">{intl.formatMessage({ id: "content.plannedDate" })}:</span>
-        <Form.Control
-          type="date"
-          size="sm"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-          aria-label={intl.formatMessage({ id: "content.plannedDate" })}
-        />
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!date || saveDate.isPending}
-          onClick={() => saveDate.mutate()}
-        >
-          {intl.formatMessage({ id: "common.save" })}
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!distribution.planned_date || clearDate.isPending}
-          onClick={() => clearDate.mutate()}
-        >
-          {intl.formatMessage({ id: "content.clearDate" })}
-        </Button>
-        <ClickableCode value={distribution.public_code} />
-        <span className="hb-muted">
-          {intl.formatMessage({ id: "content.parentCode" })}: {contentPublicCode}
-        </span>
-        {distribution.stage === "plan" && (
+      <div className="hb-distribution-row__controls">
+        <div className="hb-chip-row">
+          <span className="hb-muted">{intl.formatMessage({ id: "content.plannedDate" })}:</span>
+          <Form.Control
+            type="date"
+            size="sm"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            aria-label={intl.formatMessage({ id: "content.plannedDate" })}
+          />
           <Button
             size="sm"
             variant="secondary"
-            disabled={updateStage.isPending}
-            onClick={() => updateStage.mutate("cart")}
+            disabled={!date || saveDate.isPending}
+            onClick={() => saveDate.mutate()}
           >
-            {intl.formatMessage({ id: "content.moveToCart" })}
+            {intl.formatMessage({ id: "common.save" })}
           </Button>
-        )}
-        {distribution.stage === "cart" && (
           <Button
             size="sm"
             variant="secondary"
-            disabled={updateStage.isPending}
-            onClick={() => updateStage.mutate("plan")}
+            disabled={!distribution.planned_date || clearDate.isPending}
+            onClick={() => clearDate.mutate()}
           >
-            {intl.formatMessage({ id: "content.returnToPlan" })}
+            {intl.formatMessage({ id: "content.clearDate" })}
           </Button>
-        )}
-        {distribution.stage !== "posted" && distribution.stage !== "skipped" && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={updateStage.isPending}
-            onClick={() => updateStage.mutate("skipped")}
-          >
-            {intl.formatMessage({ id: "content.skipTarget" })}
-          </Button>
-        )}
-        {distribution.stage === "skipped" && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={updateStage.isPending}
-            onClick={() => updateStage.mutate("plan")}
-          >
-            {intl.formatMessage({ id: "content.returnToPlan" })}
-          </Button>
-        )}
-        <Link className="btn btn-sm btn-secondary" to={`/distributions/${distribution.id}`}>
-          {intl.formatMessage({ id: "common.open" })}
-        </Link>
+        </div>
+        <div className="hb-chip-row">
+          <ClickableCode value={distribution.public_code} />
+          {distribution.stage === "posted" ? (
+            <span className="hb-badge hb-badge--active">
+              {intl.formatMessage({ id: "content.stage.posted" })}
+            </span>
+          ) : (
+            <Form.Select
+              size="sm"
+              className="hb-stage-select"
+              value={distribution.stage}
+              disabled={updateStage.isPending}
+              aria-label={intl.formatMessage({ id: "content.stageLabel" })}
+              onChange={(event) => updateStage.mutate(event.target.value)}
+            >
+              <option value="plan">{intl.formatMessage({ id: "content.stage.plan" })}</option>
+              <option value="cart">{intl.formatMessage({ id: "content.stage.cart" })}</option>
+              <option value="skipped">{intl.formatMessage({ id: "content.stage.skipped" })}</option>
+            </Form.Select>
+          )}
+          <Link className="btn btn-sm btn-secondary" to={`/distributions/${distribution.id}`}>
+            {intl.formatMessage({ id: "common.open" })}
+          </Link>
+        </div>
       </div>
     </div>
   );

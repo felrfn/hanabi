@@ -47,15 +47,12 @@ export function ContentCommentsSection({
   });
 
   return (
-    <section className="hb-card">
+    <section className="hb-card hb-post-editor">
       <div className="hb-card__title-row">
         <div>
           <h3>{intl.formatMessage({ id: "content.comments.title" })}</h3>
           <p className="hb-muted mb-0">{intl.formatMessage({ id: "content.comments.help" })}</p>
         </div>
-        <Button size="sm" onClick={() => setEditing(null)}>
-          {intl.formatMessage({ id: "content.comments.add" })}
-        </Button>
       </div>
       {error && <Alert variant="danger">{error}</Alert>}
       {content.comments.length === 0 ? (
@@ -110,6 +107,12 @@ export function ContentCommentsSection({
           </article>
         ))
       )}
+      <button type="button" className="hb-add-comment-box" onClick={() => setEditing(null)}>
+        <span className="hb-create-card__plus" aria-hidden="true">
+          +
+        </span>
+        <span>{intl.formatMessage({ id: "content.comments.addBox" })}</span>
+      </button>
       {editing !== undefined && (
         <CommentModal
           contentID={content.id}

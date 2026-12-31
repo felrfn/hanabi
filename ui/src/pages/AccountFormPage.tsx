@@ -118,8 +118,13 @@ export function AccountFormPage() {
             id: editing ? "accounts.form.editTitle" : "accounts.form.createTitle",
           })}
         </h2>
-        <Link to={editing && profileId ? `/accounts/${profileId}` : "/accounts"}>
-          {intl.formatMessage({ id: "common.cancel" })}
+        <Link
+          className="hb-back-link"
+          to={editing && profileId ? `/accounts/${profileId}` : "/accounts"}
+          aria-label={intl.formatMessage({ id: "common.cancel" })}
+          title={intl.formatMessage({ id: "common.cancel" })}
+        >
+          ←
         </Link>
       </div>
       <Form className="hb-card" onSubmit={submit}>

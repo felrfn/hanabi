@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -25,28 +26,39 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load upload settings")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, settings.MaxUploadBytes+1<<20)
-	if err := r.ParseMultipartForm(settings.MaxUploadBytes + 1<<20); err != nil {
-		writeError(w, http.StatusBadRequest, "file_too_large", "upload is too large or invalid")
+	multipartReader, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid multipart upload")
 		return
 	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "file field is required")
-		return
-	}
-	defer file.Close()
-	asset, err := s.media.Upload(r.Context(), admin.WorkspaceID, admin.Username, settings.MediaRoot, header.Filename, file, settings.MaxUploadBytes, settings.AllowedMIMETypes)
-	if err != nil {
-		var mediaErr *media.Error
-		if errors.As(err, &mediaErr) {
-			writeError(w, http.StatusBadRequest, mediaErr.Code, mediaErr.Message)
+	for {
+		part, err := multipartReader.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "invalid multipart upload")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "internal_error", "upload failed")
+		if part.FormName() != "file" || part.FileName() == "" {
+			_ = part.Close()
+			continue
+		}
+		asset, err := s.media.Upload(r.Context(), admin.WorkspaceID, admin.Username, settings.MediaRoot, part.FileName(), part, settings.MaxUploadBytes, settings.AllowedMIMETypes)
+		_ = part.Close()
+		if err != nil {
+			var mediaErr *media.Error
+			if errors.As(err, &mediaErr) {
+				writeError(w, http.StatusBadRequest, mediaErr.Code, mediaErr.Message)
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal_error", "upload failed")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"media": asset})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"media": asset})
+	writeError(w, http.StatusBadRequest, "invalid_request", "file field is required")
 }
 
 func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +132,39 @@ func (s *Server) handleSearchDistributions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"distributions": items, "pagination": pagination})
+}
+
+func (s *Server) handleMoveContentsToCart(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req struct {
+		ContentIDs []string `json:"content_ids"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	moved, err := s.content.MoveContentsToCart(r.Context(), admin.WorkspaceID, admin.Username, req.ContentIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to move targets to cart")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"moved": moved})
+}
+
+func (s *Server) handleDeleteContent(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	outcome, err := s.content.DeleteContent(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "contentID"))
+	if err != nil {
+		writeContentError(w, err)
+		return
+	}
+	writeDeletionOutcome(w, outcome)
 }
 
 func (s *Server) handleCreateContent(w http.ResponseWriter, r *http.Request) {

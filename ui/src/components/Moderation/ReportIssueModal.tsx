@@ -52,9 +52,9 @@ export function ReportIssueModal({
     queryKey: ["published-distributions", distributionSearch, distributionPage],
     queryFn: () =>
       apiFetch<{ distributions: Distribution[]; pagination: PaginationInfo }>(
-        `/api/v1/distributions?query=${encodeURIComponent(distributionSearch.trim())}&page=${distributionPage}&page_size=10`,
+        `/api/v1/distributions?query=${encodeURIComponent(distributionSearch.trim())}&page=${distributionPage}&page_size=5`,
       ),
-    enabled: !distributionId,
+    enabled: !distributionId && distributionSearch.trim().length > 0,
   });
   const categories = useQuery({
     queryKey: ["moderation-categories"],
@@ -224,9 +224,10 @@ export function ReportIssueModal({
                     size="sm"
                     variant="secondary"
                     disabled={distributionPage <= 1}
+                    aria-label={intl.formatMessage({ id: "pagination.previous" })}
                     onClick={() => setDistributionPage((current) => current - 1)}
                   >
-                    {intl.formatMessage({ id: "pagination.previous" })}
+                    {"<"}
                   </Button>
                   <span className="hb-muted">
                     {distributionPage}/{published.data.pagination.total_pages}
@@ -235,15 +236,21 @@ export function ReportIssueModal({
                     size="sm"
                     variant="secondary"
                     disabled={distributionPage >= published.data.pagination.total_pages}
+                    aria-label={intl.formatMessage({ id: "pagination.next" })}
                     onClick={() => setDistributionPage((current) => current + 1)}
                   >
-                    {intl.formatMessage({ id: "pagination.next" })}
+                    {">"}
                   </Button>
                 </div>
               )}
-              {!published.isLoading && publishedDistributions.length === 0 && (
-                <Form.Text>{intl.formatMessage({ id: "moderation.form.noPublished" })}</Form.Text>
+              {distributionSearch.trim() === "" && (
+                <Form.Text>{intl.formatMessage({ id: "moderation.form.searchHint" })}</Form.Text>
               )}
+              {distributionSearch.trim() !== "" &&
+                !published.isLoading &&
+                publishedDistributions.length === 0 && (
+                  <Form.Text>{intl.formatMessage({ id: "moderation.form.noPublished" })}</Form.Text>
+                )}
             </Form.Group>
           )}
           {distributionId && dist && (

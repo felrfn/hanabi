@@ -102,7 +102,6 @@ export function ModerationReasonsSection() {
   return (
     <section className="hb-card">
       <h2>{intl.formatMessage({ id: "settings.moderation.section" })}</h2>
-      <p className="hb-muted">{intl.formatMessage({ id: "settings.moderation.help" })}</p>
       {notice && (
         <Alert variant="success" dismissible onClose={() => setNotice("")}>
           {notice}

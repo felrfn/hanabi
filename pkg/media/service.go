@@ -93,9 +93,6 @@ func extensionForMIME(mimeType string) (string, bool) {
 }
 
 func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, originalName string, reader io.Reader, maxBytes int64, allowedMIMEs string) (models.MediaAsset, error) {
-	if maxBytes <= 0 {
-		maxBytes = 10 * 1024 * 1024
-	}
 	allowed := map[string]bool{}
 	for _, mimeType := range strings.Split(allowedMIMEs, ",") {
 		mimeType = strings.ToLower(strings.TrimSpace(mimeType))
@@ -112,9 +109,12 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	limited := io.LimitReader(reader, maxBytes+1)
+	source := reader
+	if maxBytes > 0 {
+		source = io.LimitReader(reader, maxBytes+1)
+	}
 	head := make([]byte, 512)
-	n, readErr := io.ReadFull(limited, head)
+	n, readErr := io.ReadFull(source, head)
 	if readErr != nil && !errors.Is(readErr, io.ErrUnexpectedEOF) && !errors.Is(readErr, io.EOF) {
 		_ = tmp.Close()
 		return models.MediaAsset{}, fmt.Errorf("read upload: %w", readErr)
@@ -125,13 +125,13 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 		_ = tmp.Close()
 		return models.MediaAsset{}, err
 	}
-	written, err := io.Copy(tmp, limited)
+	written, err := io.Copy(tmp, source)
 	if err != nil {
 		_ = tmp.Close()
 		return models.MediaAsset{}, err
 	}
 	size += written
-	if size > maxBytes {
+	if maxBytes > 0 && size > maxBytes {
 		_ = tmp.Close()
 		return models.MediaAsset{}, invalid("file_too_large", "file exceeds upload size limit")
 	}

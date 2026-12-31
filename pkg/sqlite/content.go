@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 
+	"github.com/felrfn/hanabi/pkg/deletion"
 	"github.com/felrfn/hanabi/pkg/models"
 )
 
@@ -109,10 +111,10 @@ func (s *Store) GetContent(ctx context.Context, workspaceID, contentID string) (
 	var content models.Content
 	var created, updated string
 	err := s.Read.QueryRowContext(ctx, `
-		SELECT c.id, c.title, c.caption, c.notes, c.created_at, c.updated_at,
+		SELECT c.id, c.title, c.caption, c.notes, c.archived_at IS NOT NULL, c.created_at, c.updated_at,
 		       COALESCE((SELECT code FROM public_refs WHERE entity_type = 'content' AND entity_id = c.id), '')
 		FROM contents c WHERE c.id = ? AND c.workspace_id = ?`, contentID, workspaceID).
-		Scan(&content.ID, &content.Title, &content.Caption, &content.Notes, &created, &updated, &content.PublicCode)
+		Scan(&content.ID, &content.Title, &content.Caption, &content.Notes, &content.Archived, &created, &updated, &content.PublicCode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return content, ErrNotFound
 	}
@@ -144,8 +146,31 @@ func (s *Store) ListContents(ctx context.Context, workspaceID string) ([]models.
 	return items, err
 }
 
+func (s *Store) ListArchivedContents(ctx context.Context, workspaceID string) ([]models.Content, error) {
+	rows, err := s.Read.QueryContext(ctx, `
+		SELECT id FROM contents WHERE workspace_id = ? AND archived_at IS NOT NULL
+		ORDER BY archived_at DESC, title`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.Content, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		item, err := s.GetContent(ctx, workspaceID, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListContentsPage(ctx context.Context, workspaceID, stage string, limit, offset int) ([]models.Content, int, error) {
-	where := ` WHERE workspace_id = ?`
+	where := ` WHERE workspace_id = ? AND archived_at IS NULL`
 	args := []any{workspaceID}
 	switch stage {
 	case "plan":
@@ -316,6 +341,75 @@ func (s *Store) contentDistributions(ctx context.Context, workspaceID, contentID
 		}
 	}
 	return out, nil
+}
+
+func (s *Store) SetContentArchived(ctx context.Context, workspaceID, contentID string, archived bool, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	var archivedAt any
+	if archived {
+		archivedAt = ts
+	}
+	result, err := s.Write.ExecContext(ctx, `
+		UPDATE contents SET archived_at = COALESCE(?, archived_at), updated_at = ?
+		WHERE id = ? AND workspace_id = ?`,
+		archivedAt, ts, contentID, workspaceID)
+	if err != nil {
+		return err
+	}
+	if !archived {
+		if _, err := s.Write.ExecContext(ctx, `
+			UPDATE contents SET archived_at = NULL, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+			ts, contentID, workspaceID); err != nil {
+			return err
+		}
+	}
+	return requireOneRow(result)
+}
+
+func (s *Store) DeleteContent(ctx context.Context, workspaceID, contentID string) (deletion.Outcome, error) {
+	return s.deleteOrArchive(ctx, workspaceID, contentID, deleteSpec{
+		table:      "contents",
+		archivable: true,
+		referenced: func(ctx context.Context, tx *sqlx.Tx) (bool, error) {
+			return existsTx(ctx, tx, `
+				SELECT EXISTS (
+					SELECT 1 FROM content_variants WHERE content_id = ?
+					UNION ALL
+					SELECT 1 FROM distributions WHERE content_id = ?
+				)`, contentID, contentID)
+		},
+		cleanup: func(ctx context.Context, tx *sqlx.Tx) error {
+			_, err := tx.ExecContext(ctx, `
+				DELETE FROM public_refs WHERE entity_type = 'content' AND entity_id = ?`, contentID)
+			return err
+		},
+	}, time.Now())
+}
+
+func (s *Store) MoveContentTargetsToCart(ctx context.Context, workspaceID string, contentIDs []string, now time.Time) (int, error) {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	moved := 0
+	for _, contentID := range uniqueStrings(contentIDs) {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE distributions
+			SET stage = 'cart', status = 'queued', updated_at = ?
+			WHERE workspace_id = ? AND content_id = ? AND stage = 'plan'`,
+			ts, workspaceID, contentID)
+		if err != nil {
+			return 0, err
+		}
+		affected, _ := result.RowsAffected()
+		moved += int(affected)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return moved, nil
 }
 
 func (s *Store) SearchPublishedDistributions(ctx context.Context, workspaceID, query string, limit, offset int) ([]models.Distribution, int, error) {

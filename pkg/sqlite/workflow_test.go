@@ -8,6 +8,49 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestContentArchiveDeleteAndBulkMove(t *testing.T) {
+	store := openDeletionTestStore(t)
+	ctx := context.Background()
+	accountID := createTestProfile(t, store, "archive-profile", nil)
+	distID := createTestDistribution(t, store, accountID)
+	contentID := "content-" + accountID
+
+	moved, err := store.MoveContentTargetsToCart(ctx, testWorkspace, []string{contentID}, time.Now())
+	if err != nil || moved != 1 {
+		t.Fatalf("move to cart: moved=%d err=%v", moved, err)
+	}
+	dist, err := store.GetDistribution(ctx, testWorkspace, distID)
+	if err != nil || dist.Stage != "cart" {
+		t.Fatalf("stage after bulk move: %+v err=%v", dist, err)
+	}
+
+	outcome, err := store.DeleteContent(ctx, testWorkspace, contentID)
+	if err != nil || outcome != "archived" {
+		t.Fatalf("delete referenced content: outcome=%q err=%v", outcome, err)
+	}
+	archived, err := store.ListArchivedContents(ctx, testWorkspace)
+	if err != nil || len(archived) != 1 || archived[0].ID != contentID {
+		t.Fatalf("archived contents: %+v err=%v", archived, err)
+	}
+	if err := store.SetContentArchived(ctx, testWorkspace, contentID, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	emptyID := uuid.NewString()
+	if err := store.CreateContent(ctx, ContentRecord{
+		ID: emptyID, WorkspaceID: testWorkspace, Title: "Empty", PublicCode: "empty-code", CreatedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err = store.DeleteContent(ctx, testWorkspace, emptyID)
+	if err != nil || outcome != "deleted" {
+		t.Fatalf("delete empty content: outcome=%q err=%v", outcome, err)
+	}
+	if _, err := store.GetContent(ctx, testWorkspace, emptyID); err == nil {
+		t.Fatal("empty content should be hard deleted")
+	}
+}
+
 func TestContentStageAndUniversalComments(t *testing.T) {
 	store := openDeletionTestStore(t)
 	ctx := context.Background()

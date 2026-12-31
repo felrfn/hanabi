@@ -106,14 +106,14 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await expect(page.locator('img[alt="pixel.png"]')).toBeVisible();
   await page.getByRole("button", { name: "Save content" }).click();
   await expect(page).toHaveURL(/\/content\/[^/]+$/);
-  await expect(page.getByRole("heading", { name: "Launch Content" })).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Launch Content");
 
   await page.getByRole("tab", { name: "Targets" }).click();
   await page.getByRole("button", { name: "Add target accounts" }).click();
   await page.getByLabel(/Core Group/).check();
   await page.getByRole("button", { name: /Add selected/ }).click();
-  await expect(page.getByText("Launch Content")).toBeVisible();
-  await expect(page.getByText("Plan", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Launch Content");
+  await expect(page.getByLabel("Stage")).toHaveValue("plan");
   await page.getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(/\/distributions\/[^/]+$/);
 

@@ -78,13 +78,23 @@ export function CalendarPage() {
   return (
     <div className="hb-page">
       <div className="hb-toolbar hb-calendar-toolbar">
-        <Button variant="secondary" size="sm" onClick={() => changeMonth(shiftMonth(month, -1))}>
-          ←
-        </Button>
+        <button
+          type="button"
+          className="hb-calendar-nav"
+          aria-label={intl.formatMessage({ id: "calendar.previousMonth" })}
+          onClick={() => changeMonth(shiftMonth(month, -1))}
+        >
+          ‹
+        </button>
         <strong>{monthLabel(month, locale)}</strong>
-        <Button variant="secondary" size="sm" onClick={() => changeMonth(shiftMonth(month, 1))}>
-          →
-        </Button>
+        <button
+          type="button"
+          className="hb-calendar-nav"
+          aria-label={intl.formatMessage({ id: "calendar.nextMonth" })}
+          onClick={() => changeMonth(shiftMonth(month, 1))}
+        >
+          ›
+        </button>
         <Button variant="secondary" size="sm" onClick={goToToday}>
           {intl.formatMessage({ id: "calendar.today" })}
         </Button>

@@ -1,0 +1,68 @@
+@media (max-width: 767px) {
+  .hb-shell {
+    flex-direction: column;
+  }
+
+  .hb-sidebar {
+    border-bottom: 1px solid var(--hb-border);
+    border-right: 0;
+    height: auto;
+    padding: 8px 12px;
+    position: sticky;
+    width: 100%;
+    z-index: 20;
+
+    &__brand {
+      padding: 4px 4px 8px;
+    }
+
+    &__nav {
+      flex-direction: row;
+      overflow-x: auto;
+    }
+  }
+
+  .hb-nav-link {
+    white-space: nowrap;
+  }
+
+  .hb-topbar {
+    padding: 0 16px;
+  }
+
+  .hb-content {
+    padding: 16px;
+  }
+
+  .hb-settings-grid,
+  .hb-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hb-calendar-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .hb-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hb-filter-grid__wide {
+    grid-column: auto;
+  }
+
+  .hb-moderation-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .hb-moderation-row__meta {
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
+  }
+}

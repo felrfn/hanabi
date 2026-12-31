@@ -14,8 +14,15 @@ export function Pagination({
   if (totalPages <= 1) return null;
   return (
     <nav className="hb-pagination" aria-label={intl.formatMessage({ id: "pagination.label" })}>
-      <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        {intl.formatMessage({ id: "pagination.previous" })}
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={page <= 1}
+        aria-label={intl.formatMessage({ id: "pagination.previous" })}
+        title={intl.formatMessage({ id: "pagination.previous" })}
+        onClick={() => onChange(page - 1)}
+      >
+        {"<"}
       </Button>
       <span className="hb-muted">
         {intl.formatMessage({ id: "pagination.pageInfo" }, { page, totalPages })}
@@ -24,9 +31,11 @@ export function Pagination({
         size="sm"
         variant="secondary"
         disabled={page >= totalPages}
+        aria-label={intl.formatMessage({ id: "pagination.next" })}
+        title={intl.formatMessage({ id: "pagination.next" })}
         onClick={() => onChange(page + 1)}
       >
-        {intl.formatMessage({ id: "pagination.next" })}
+        {">"}
       </Button>
     </nav>
   );

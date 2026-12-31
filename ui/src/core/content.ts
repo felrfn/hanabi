@@ -52,6 +52,7 @@ export type ContentItem = {
   distributions: Distribution[];
   comments: ContentComment[];
   public_code: string;
+  archived: boolean;
   created_at: string;
   updated_at: string;
 };

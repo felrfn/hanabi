@@ -63,6 +63,7 @@ type Content struct {
 	Distributions []Distribution   `json:"distributions"`
 	Comments      []ContentComment `json:"comments"`
 	PublicCode    string           `json:"public_code"`
+	Archived      bool             `json:"archived"`
 	CreatedAt     string           `json:"created_at"`
 	UpdatedAt     string           `json:"updated_at"`
 }

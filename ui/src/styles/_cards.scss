@@ -1,0 +1,234 @@
+.hb-card {
+  background: var(--hb-surface);
+  border: 1px solid var(--hb-border);
+  border-radius: 8px;
+  padding: 20px;
+
+  h2 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0 0 16px;
+  }
+}
+
+.hb-empty {
+  max-width: 720px;
+}
+
+.hb-tabs {
+  border-bottom: 1px solid var(--hb-border);
+  display: flex;
+  gap: 4px;
+
+  button {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--hb-text-muted);
+    font-weight: 500;
+    padding: 8px 14px;
+
+    &.is-active {
+      border-bottom-color: var(--hb-accent);
+      color: var(--hb-text);
+      font-weight: 600;
+    }
+  }
+}
+
+.hb-card__title-row {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+
+  h3,
+  h4 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.hb-card__footer {
+  margin-top: 12px;
+}
+
+.hb-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.hb-badge {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+
+  &--muted {
+    background: var(--hb-surface-muted);
+    color: var(--hb-text-muted);
+  }
+
+  &--active,
+  &--published {
+    background: var(--hb-surface-muted);
+    color: var(--hb-success);
+  }
+
+  &--draft,
+  &--queued {
+    background: var(--hb-surface-muted);
+    color: var(--hb-text-muted);
+  }
+
+  &--cancelled {
+    background: var(--hb-surface-muted);
+    color: var(--hb-danger);
+  }
+
+  &--restricted,
+  &--warning {
+    background: var(--hb-surface-muted);
+    color: var(--hb-warning);
+  }
+
+  &--banned {
+    background: var(--hb-surface-muted);
+    color: var(--hb-danger);
+  }
+
+  &--danger {
+    background: var(--hb-surface-muted);
+    color: var(--hb-danger);
+  }
+
+  &--moderation-open {
+    background: var(--hb-surface-muted);
+    color: var(--hb-warning);
+  }
+
+  &--moderation-resolved {
+    background: var(--hb-surface-muted);
+    color: var(--hb-success);
+  }
+
+  &--moderation-dismissed {
+    background: var(--hb-surface-muted);
+    color: var(--hb-text-muted);
+  }
+}
+
+.hb-clickable-card {
+  background: var(--hb-surface);
+  border: 1px solid var(--hb-border);
+  border-radius: 8px;
+  color: var(--hb-text);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  padding: 20px;
+  text-align: start;
+  width: 100%;
+
+  &:hover {
+    border-color: var(--hb-accent);
+  }
+}
+
+.hb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  &__row {
+    align-items: center;
+    border-bottom: 1px solid var(--hb-border);
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+  }
+}
+
+.hb-list__link {
+  color: var(--hb-text);
+  text-decoration: none;
+}
+
+.hb-card__title-link {
+  color: inherit;
+  text-decoration: none;
+
+  &:hover {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+.hb-create-card {
+  align-items: center;
+  background: var(--hb-surface);
+  border: 1px dashed var(--hb-border);
+  color: var(--hb-text-muted);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font: inherit;
+  gap: 8px;
+  justify-content: center;
+  min-height: 180px;
+  text-align: center;
+  text-decoration: none;
+  width: 100%;
+
+  &:hover {
+    border-color: var(--hb-accent);
+    color: var(--hb-text);
+    text-decoration: none;
+  }
+}
+
+.hb-create-card__plus {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.hb-bulk-bar {
+  align-items: center;
+  background: var(--hb-surface-muted);
+  border: 1px solid var(--hb-border);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.hb-danger-zone {
+  border-color: var(--hb-danger);
+}
+
+.hb-add-comment-box {
+  align-items: center;
+  background: transparent;
+  border: 1px dashed var(--hb-border);
+  border-radius: 8px;
+  color: var(--hb-text-muted);
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  text-align: start;
+  width: 100%;
+
+  &:hover {
+    border-color: var(--hb-accent);
+    color: var(--hb-text);
+  }
+}

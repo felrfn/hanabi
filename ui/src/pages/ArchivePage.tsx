@@ -9,6 +9,7 @@ import { useErrorMessage } from "src/core/i18n";
 import type { Link } from "src/core/publishing";
 
 type ArchiveKind =
+  | "contents"
   | "profiles"
   | "social_accounts"
   | "account_categories"
@@ -18,6 +19,7 @@ type ArchiveKind =
   | "comments";
 
 const deleteEndpoints: Record<ArchiveKind, string> = {
+  contents: "/api/v1/contents",
   profiles: "/api/v1/accounts",
   social_accounts: "/api/v1/social-accounts",
   account_categories: "/api/v1/categories",
@@ -81,7 +83,8 @@ export function ArchivePage() {
     platforms.data?.platforms.find((platform) => platform.id === id)?.name ?? id;
   const hasAny = Boolean(
     data &&
-      (data.profiles.length > 0 ||
+      (data.contents.length > 0 ||
+        data.profiles.length > 0 ||
         data.social_accounts.length > 0 ||
         data.account_categories.length > 0 ||
         data.account_groups.length > 0 ||
@@ -115,6 +118,22 @@ export function ArchivePage() {
         <div className="hb-card hb-empty">
           <p>{intl.formatMessage({ id: "archive.empty" })}</p>
         </div>
+      )}
+      {data && data.contents.length > 0 && (
+        <ArchiveSection title={intl.formatMessage({ id: "archive.section.contents" })}>
+          {data.contents.map((content) => (
+            <li key={content.id} className="hb-list__row">
+              <span>
+                {content.title} · <code>{content.public_code}</code>
+              </span>
+              <ArchiveActions
+                restore={() => restore.mutate({ kind: "contents", id: content.id })}
+                remove={() => remove.mutate({ kind: "contents", id: content.id })}
+                pending={restore.isPending || remove.isPending}
+              />
+            </li>
+          ))}
+        </ArchiveSection>
       )}
       {data && data.profiles.length > 0 && (
         <ArchiveSection title={intl.formatMessage({ id: "archive.section.profiles" })}>
@@ -269,6 +288,14 @@ function ArchiveActions({
 async function restoreArchiveItem(kind: ArchiveKind, id: string): Promise<unknown> {
   const archive = await apiFetch<ArchiveData>("/api/v1/archive");
   switch (kind) {
+    case "contents": {
+      const content = archive.contents.find((item) => item.id === id);
+      if (!content) throw new Error("archive item not found");
+      return apiJSON(`/api/v1/contents/${id}`, "PATCH", {
+        title: content.title,
+        archived: false,
+      });
+    }
     case "profiles": {
       const profile = archive.profiles.find((item) => item.id === id);
       if (!profile) throw new Error("archive item not found");

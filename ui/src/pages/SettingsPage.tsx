@@ -64,6 +64,8 @@ export function SettingsPage() {
   const [intervalUnit, setIntervalUnit] = useState<"" | "days" | "months">("");
   const [intervalValue, setIntervalValue] = useState(1);
   const [queueSaved, setQueueSaved] = useState(false);
+  const [maxUploadMB, setMaxUploadMB] = useState("");
+  const [uploadSaved, setUploadSaved] = useState(false);
   const [autoCheck, setAutoCheck] = useState(true);
   const [updateError, setUpdateError] = useState("");
   const [customTimeZone, setCustomTimeZone] = useState(
@@ -85,6 +87,11 @@ export function SettingsPage() {
     setUsername(settings.data.admin.username);
     setIntervalUnit((settings.data.settings.upload_interval_unit as "" | "days" | "months") || "");
     setIntervalValue(settings.data.settings.upload_interval_value || 1);
+    setMaxUploadMB(
+      settings.data.settings.max_upload_bytes > 0
+        ? String(Math.round(settings.data.settings.max_upload_bytes / (1024 * 1024)))
+        : "",
+    );
     setAutoCheck(settings.data.settings.update_check_enabled);
   }, [settings.data]);
 
@@ -109,6 +116,18 @@ export function SettingsPage() {
       }),
     onSuccess: async () => {
       setQueueSaved(true);
+      await queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+  });
+
+  const saveUpload = useMutation({
+    mutationFn: () =>
+      apiJSON<{ saved: boolean }>("/api/v1/settings", "PATCH", {
+        max_upload_bytes:
+          maxUploadMB.trim() === "" ? 0 : Math.round(Number(maxUploadMB) * 1024 * 1024),
+      }),
+    onSuccess: async () => {
+      setUploadSaved(true);
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
   });
@@ -304,6 +323,40 @@ export function SettingsPage() {
           <dt>{intl.formatMessage({ id: "settings.locations.credentialKey" })}</dt>
           <dd>{data.locations.credential_key_file}</dd>
         </dl>
+      </section>
+
+      <section className="hb-card">
+        <h2>{intl.formatMessage({ id: "settings.upload.section" })}</h2>
+        {uploadSaved && (
+          <Alert variant="success">{intl.formatMessage({ id: "common.saved" })}</Alert>
+        )}
+        {saveUpload.error instanceof ApiError && (
+          <Alert variant="danger">
+            {errorMessage(saveUpload.error.code, saveUpload.error.message)}
+          </Alert>
+        )}
+        <Form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setUploadSaved(false);
+            saveUpload.mutate();
+          }}
+        >
+          <Form.Group className="mb-3" controlId="settings-max-upload">
+            <Form.Label>{intl.formatMessage({ id: "settings.upload.maxSize" })}</Form.Label>
+            <Form.Control
+              type="number"
+              min={1}
+              value={maxUploadMB}
+              placeholder={intl.formatMessage({ id: "settings.upload.unlimited" })}
+              onChange={(event) => setMaxUploadMB(event.target.value)}
+            />
+            <Form.Text>{intl.formatMessage({ id: "settings.upload.help" })}</Form.Text>
+          </Form.Group>
+          <Button type="submit" disabled={saveUpload.isPending}>
+            {intl.formatMessage({ id: saveUpload.isPending ? "common.saving" : "common.save" })}
+          </Button>
+        </Form>
       </section>
 
       <section className="hb-card">

@@ -118,6 +118,7 @@ export function ModerationPage() {
       <div className="hb-page__header">
         <div>
           <p className="hb-muted">{intl.formatMessage({ id: "moderation.description" })}</p>
+          <p className="hb-muted">{intl.formatMessage({ id: "settings.moderation.help" })}</p>
         </div>
         <Button onClick={() => setShowReport(true)}>
           {intl.formatMessage({ id: "moderation.reportIssue" })}

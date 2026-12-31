@@ -253,7 +253,11 @@ export function AccountDetailPage() {
   return (
     <div className="hb-page">
       <div className="hb-page__header">
-        <div className="hb-account-card__identity">
+        <Link
+          className="hb-account-card__identity hb-account-edit-link"
+          to={`/accounts/${data.id}/edit`}
+          title={intl.formatMessage({ id: "accounts.detail.editProfile" })}
+        >
           <Avatar src={data.avatar_url} name={data.name} size={56} />
           <div>
             <h2>{data.name}</h2>
@@ -267,13 +271,7 @@ export function AccountDetailPage() {
               })}
             </p>
           </div>
-        </div>
-        <div className="hb-actions">
-          <Link className="btn btn-secondary" to={`/accounts/${data.id}/edit`}>
-            {intl.formatMessage({ id: "accounts.detail.editProfile" })}
-          </Link>
-          <Link to="/accounts">{intl.formatMessage({ id: "common.cancel" })}</Link>
-        </div>
+        </Link>
       </div>
 
       {notice && (

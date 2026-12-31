@@ -108,14 +108,6 @@ export function LinksPage() {
         <div>
           <p className="hb-muted">{intl.formatMessage({ id: "links.description" })}</p>
         </div>
-        <Button
-          onClick={() => {
-            setError("");
-            setShowCreate(true);
-          }}
-        >
-          {intl.formatMessage({ id: "links.create" })}
-        </Button>
       </div>
       {notice && (
         <Alert variant="success" dismissible onClose={() => setNotice("")}>
@@ -127,59 +119,69 @@ export function LinksPage() {
           {error}
         </Alert>
       )}
-      {activeLinks.length === 0 ? (
-        <div className="hb-card hb-empty">
-          <p>{intl.formatMessage({ id: "links.empty" })}</p>
-        </div>
-      ) : (
-        <div className="hb-account-grid">
-          {activeLinks.map((link) => (
-            <article key={link.id} className="hb-card">
-              <div className="hb-card__title-row">
-                <h3>{link.name}</h3>
-                {affectedLinkIDs.has(link.id) && (
-                  <span className="hb-badge hb-badge--warning">
-                    {intl.formatMessage({ id: "moderation.badge.affected" })}
-                  </span>
-                )}
-              </div>
-              <p>
-                <a href={link.url} target="_blank" rel="noopener noreferrer">
-                  {link.url}
-                </a>
-              </p>
-              {link.notes && <p className="hb-muted">{link.notes}</p>}
-              <div className="hb-actions">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setError("");
-                    setEditing(link);
-                  }}
-                >
-                  {intl.formatMessage({ id: "common.edit" })}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={archive.isPending}
-                  onClick={() => archive.mutate(link)}
-                >
-                  {intl.formatMessage({ id: "links.archive" })}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(link.id)}
-                >
-                  {intl.formatMessage({ id: "common.delete" })}
-                </Button>
-              </div>
-            </article>
-          ))}
-        </div>
+      <div className="hb-account-grid">
+        <button
+          type="button"
+          className="hb-card hb-create-card"
+          onClick={() => {
+            setError("");
+            setShowCreate(true);
+          }}
+        >
+          <span className="hb-create-card__plus" aria-hidden="true">
+            +
+          </span>
+          <span>{intl.formatMessage({ id: "links.create" })}</span>
+        </button>
+        {activeLinks.map((link) => (
+          <article key={link.id} className="hb-card">
+            <div className="hb-card__title-row">
+              <h3>{link.name}</h3>
+              {affectedLinkIDs.has(link.id) && (
+                <span className="hb-badge hb-badge--warning">
+                  {intl.formatMessage({ id: "moderation.badge.affected" })}
+                </span>
+              )}
+            </div>
+            <p>
+              <a href={link.url} target="_blank" rel="noopener noreferrer">
+                {link.url}
+              </a>
+            </p>
+            {link.notes && <p className="hb-muted">{link.notes}</p>}
+            <div className="hb-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setError("");
+                  setEditing(link);
+                }}
+              >
+                {intl.formatMessage({ id: "common.edit" })}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={archive.isPending}
+                onClick={() => archive.mutate(link)}
+              >
+                {intl.formatMessage({ id: "links.archive" })}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(link.id)}
+              >
+                {intl.formatMessage({ id: "common.delete" })}
+              </Button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {activeLinks.length === 0 && (
+        <p className="hb-muted">{intl.formatMessage({ id: "links.empty" })}</p>
       )}
       {(showCreate || editing) && (
         <LinkModal

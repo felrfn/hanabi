@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/felrfn/hanabi/pkg/accounts"
+	"github.com/felrfn/hanabi/pkg/deletion"
 	"github.com/felrfn/hanabi/pkg/models"
 	"github.com/felrfn/hanabi/pkg/publicref"
 	"github.com/felrfn/hanabi/pkg/sqlite"
@@ -56,6 +57,7 @@ type UpdateContentInput struct {
 	Caption  *string   `json:"caption"`
 	Notes    *string   `json:"notes"`
 	MediaIDs *[]string `json:"media_ids"`
+	Archived *bool     `json:"archived"`
 }
 
 type CreateVariantInput struct {
@@ -136,6 +138,10 @@ func (s *Service) ListContents(ctx context.Context, workspaceID string) ([]model
 	return s.store.ListContents(ctx, workspaceID)
 }
 
+func (s *Service) ListArchivedContents(ctx context.Context, workspaceID string) ([]models.Content, error) {
+	return s.store.ListArchivedContents(ctx, workspaceID)
+}
+
 func (s *Service) ListContentsPage(ctx context.Context, workspaceID, stage string, page, pageSize int) ([]models.Content, models.Pagination, error) {
 	items, total, err := s.store.ListContentsPage(ctx, workspaceID, stage, pageSize, (page-1)*pageSize)
 	if err != nil {
@@ -210,8 +216,43 @@ func (s *Service) UpdateContent(ctx context.Context, workspaceID, actor, content
 		}
 		return models.Content{}, invalid("invalid_request", "", err.Error())
 	}
+	if input.Archived != nil {
+		if err := s.store.SetContentArchived(ctx, workspaceID, contentID, *input.Archived, time.Now()); err != nil {
+			if errors.Is(err, sqlite.ErrNotFound) {
+				return models.Content{}, invalid("not_found", "", "content not found")
+			}
+			return models.Content{}, err
+		}
+	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "content.updated", "content", contentID, map[string]any{"title": title})
 	return s.store.GetContent(ctx, workspaceID, contentID)
+}
+
+func (s *Service) DeleteContent(ctx context.Context, workspaceID, actor, contentID string) (deletion.Outcome, error) {
+	outcome, err := s.store.DeleteContent(ctx, workspaceID, contentID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return "", invalid("not_found", "", "content not found")
+		}
+		return "", err
+	}
+	action := "content.deleted"
+	if outcome == deletion.Archived {
+		action = "content.archived"
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, action, "content", contentID, map[string]any{"via": "delete"})
+	return outcome, nil
+}
+
+func (s *Service) MoveContentsToCart(ctx context.Context, workspaceID, actor string, contentIDs []string) (int, error) {
+	moved, err := s.store.MoveContentTargetsToCart(ctx, workspaceID, contentIDs, time.Now())
+	if err != nil {
+		return 0, err
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "content.moved_to_cart", "content", "", map[string]any{
+		"content_ids": contentIDs, "moved": moved,
+	})
+	return moved, nil
 }
 
 func sameStrings(a, b []string) bool {
@@ -706,8 +747,8 @@ func dedupeLinks(usages []models.LinkUsage) []PublicLink {
 }
 
 func (s *Service) UpdateWorkspaceOptions(ctx context.Context, workspaceID, actor string, maxUploadBytes *int64, allowedMIME *string, intervalUnit *string, intervalValue *int) error {
-	if maxUploadBytes != nil && *maxUploadBytes < 1024 {
-		return invalid("invalid_upload_limit", "max_upload_bytes", "upload limit must be at least 1024 bytes")
+	if maxUploadBytes != nil && (*maxUploadBytes < 0 || (*maxUploadBytes > 0 && *maxUploadBytes < 1024)) {
+		return invalid("invalid_upload_limit", "max_upload_bytes", "upload limit must be 0 for unlimited or at least 1024 bytes")
 	}
 	if allowedMIME != nil {
 		normalized := strings.TrimSpace(*allowedMIME)

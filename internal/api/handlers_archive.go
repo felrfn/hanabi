@@ -42,6 +42,11 @@ func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load archive")
 		return
 	}
+	contents, err := s.content.ListArchivedContents(ctx, admin.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load archive")
+		return
+	}
 
 	archivedProfiles := make([]models.AccountProfile, 0)
 	archivedSocials := make([]models.SocialAccount, 0)
@@ -82,6 +87,7 @@ func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
+		"contents":              contents,
 		"profiles":              archivedProfiles,
 		"social_accounts":       archivedSocials,
 		"account_categories":    archivedCategories,

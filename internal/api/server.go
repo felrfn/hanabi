@@ -88,8 +88,10 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/contents", s.handleListContents)
 		r.Post("/contents", s.handleCreateContent)
+		r.Post("/contents/move-to-cart", s.handleMoveContentsToCart)
 		r.Get("/contents/{contentID}", s.handleGetContent)
 		r.Patch("/contents/{contentID}", s.handleUpdateContent)
+		r.Delete("/contents/{contentID}", s.handleDeleteContent)
 		r.Post("/contents/{contentID}/comments", s.handleCreateContentComment)
 		r.Patch("/contents/{contentID}/comments/{commentID}", s.handleUpdateContentComment)
 		r.Delete("/contents/{contentID}/comments/{commentID}", s.handleDeleteContentComment)

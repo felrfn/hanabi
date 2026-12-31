@@ -1,0 +1,119 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--hb-bg);
+  color: var(--hb-text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 0;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+a {
+  color: var(--hb-accent);
+}
+
+.hb-muted {
+  color: var(--hb-text-muted);
+}
+
+.hb-required-mark {
+  color: var(--hb-text-muted);
+  font-size: 0.75em;
+  line-height: 0;
+  margin-inline-start: 2px;
+}
+
+.hb-key-box {
+  background: var(--hb-surface-muted);
+  border: 1px solid var(--hb-border);
+  border-radius: 6px;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.hb-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.hb-confirm {
+  margin-bottom: 16px;
+}
+
+.hb-span-all {
+  grid-column: 1 / -1;
+}
+
+.hb-version {
+  color: var(--hb-text-muted);
+  font-size: 12px;
+  margin: 16px 0 0;
+}
+
+.hb-narrow {
+  margin: 0 auto;
+  max-width: 920px;
+  width: 100%;
+}
+
+.hb-actions--wrap {
+  flex-wrap: wrap;
+}
+
+.hb-code-copy {
+  background: var(--hb-surface-muted);
+  border: 1px solid var(--hb-border);
+  border-radius: 4px;
+  color: var(--hb-text);
+  cursor: pointer;
+  font-family: monospace;
+  font-size: 12px;
+  padding: 1px 6px;
+
+  &:hover {
+    border-color: var(--hb-accent);
+  }
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--hb-accent);
+}
+
+.hb-caption-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.hb-pre-line {
+  white-space: pre-line;
+}
+
+.hb-error-text {
+  color: var(--hb-danger);
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--hb-accent);
+  --bs-btn-border-color: var(--hb-accent);
+  --bs-btn-hover-bg: var(--hb-accent-hover);
+  --bs-btn-hover-border-color: var(--hb-accent-hover);
+  --bs-btn-color: var(--hb-on-accent);
+  --bs-btn-hover-color: var(--hb-on-accent);
+  --bs-btn-disabled-bg: var(--hb-accent);
+  --bs-btn-disabled-border-color: var(--hb-accent);
+  --bs-btn-disabled-color: var(--hb-on-accent);
+  --bs-btn-disabled-opacity: 0.55;
+}

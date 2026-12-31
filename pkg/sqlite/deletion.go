@@ -15,6 +15,7 @@ type deleteSpec struct {
 	table      string
 	archivable bool
 	referenced func(context.Context, *sqlx.Tx) (bool, error)
+	cleanup    func(context.Context, *sqlx.Tx) error
 }
 
 func (s *Store) deleteOrArchive(ctx context.Context, workspaceID, id string, spec deleteSpec, now time.Time) (deletion.Outcome, error) {
@@ -55,6 +56,11 @@ func (s *Store) deleteOrArchive(ctx context.Context, workspaceID, id string, spe
 		return deletion.Archived, nil
 	}
 
+	if spec.cleanup != nil {
+		if err := spec.cleanup(ctx, tx); err != nil {
+			return "", err
+		}
+	}
 	result, err := tx.ExecContext(ctx,
 		fmt.Sprintf(`DELETE FROM %s WHERE id = ? AND workspace_id = ?`, spec.table),
 		id, workspaceID)

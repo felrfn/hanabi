@@ -151,9 +151,6 @@ export function AccountsPage() {
           <Button variant="secondary" onClick={() => setShowCategories(true)}>
             {intl.formatMessage({ id: "accounts.categories.manage" })}
           </Button>
-          <Link className="btn btn-primary" to="/accounts/new">
-            {intl.formatMessage({ id: "accounts.create" })}
-          </Link>
         </div>
       </div>
 
@@ -191,68 +188,70 @@ export function AccountsPage() {
 
       {tab === "accounts" && (
         <section>
-          {profilesList.length === 0 ? (
-            <div className="hb-card hb-empty">
-              <p>{intl.formatMessage({ id: "accounts.empty" })}</p>
-              <Link className="btn btn-primary" to="/accounts/new">
-                {intl.formatMessage({ id: "accounts.create" })}
-              </Link>
-            </div>
-          ) : (
-            <div className="hb-account-grid">
-              {profilesList.map((profile) => (
-                <article key={profile.id} className="hb-card">
-                  <div className="hb-account-card__identity">
-                    <Avatar src={profile.avatar_url} name={profile.name} size={48} />
-                    <div>
-                      <h3>
-                        <Link to={`/accounts/${profile.id}`}>{profile.name}</Link>
-                      </h3>
-                      <p className="hb-muted mb-0">
-                        {profile.login_identifier} ·{" "}
-                        {intl.formatMessage({
-                          id:
-                            profile.login_method === "google_sso"
-                              ? "accounts.method.googleSso"
-                              : "accounts.method.password",
-                        })}
-                      </p>
-                    </div>
+          <div className="hb-account-grid">
+            <Link to="/accounts/new" className="hb-card hb-create-card">
+              <span className="hb-create-card__plus" aria-hidden="true">
+                +
+              </span>
+              <span>{intl.formatMessage({ id: "accounts.create" })}</span>
+            </Link>
+            {profilesList.map((profile) => (
+              <article key={profile.id} className="hb-card">
+                <div className="hb-account-card__identity">
+                  <Avatar src={profile.avatar_url} name={profile.name} size={48} />
+                  <div>
+                    <h3>
+                      <Link className="hb-card__title-link" to={`/accounts/${profile.id}`}>
+                        {profile.name}
+                      </Link>
+                    </h3>
+                    <p className="hb-muted mb-0">
+                      {profile.login_identifier} ·{" "}
+                      {intl.formatMessage({
+                        id:
+                          profile.login_method === "google_sso"
+                            ? "accounts.method.googleSso"
+                            : "accounts.method.password",
+                      })}
+                    </p>
                   </div>
-                  <div className="hb-chip-row">
-                    {profile.social_accounts
-                      .filter((account) => !account.archived)
-                      .map((account) => (
-                        <span className="hb-badge hb-badge--muted" key={account.id}>
-                          {platformName(account.platform)}
-                          {account.handle ? ` · ${account.handle}` : ""}
-                        </span>
-                      ))}
-                  </div>
-                  <div className="hb-actions hb-actions--wrap">
-                    <Link className="btn btn-secondary btn-sm" to={`/accounts/${profile.id}`}>
-                      {intl.formatMessage({ id: "accounts.detail.view" })}
-                    </Link>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={archiveProfile.isPending}
-                      onClick={() => archiveProfile.mutate(profile)}
-                    >
-                      {intl.formatMessage({ id: "common.archive" })}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      disabled={deleteProfile.isPending}
-                      onClick={() => deleteProfile.mutate(profile.id)}
-                    >
-                      {intl.formatMessage({ id: "common.delete" })}
-                    </Button>
-                  </div>
-                </article>
-              ))}
-            </div>
+                </div>
+                <div className="hb-chip-row">
+                  {profile.social_accounts
+                    .filter((account) => !account.archived)
+                    .map((account) => (
+                      <span className="hb-badge hb-badge--muted" key={account.id}>
+                        {platformName(account.platform)}
+                        {account.handle ? ` · ${account.handle}` : ""}
+                      </span>
+                    ))}
+                </div>
+                <div className="hb-actions hb-actions--wrap">
+                  <Link className="btn btn-secondary btn-sm" to={`/accounts/${profile.id}`}>
+                    {intl.formatMessage({ id: "accounts.detail.view" })}
+                  </Link>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={archiveProfile.isPending}
+                    onClick={() => archiveProfile.mutate(profile)}
+                  >
+                    {intl.formatMessage({ id: "common.archive" })}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={deleteProfile.isPending}
+                    onClick={() => deleteProfile.mutate(profile.id)}
+                  >
+                    {intl.formatMessage({ id: "common.delete" })}
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {profilesList.length === 0 && (
+            <p className="hb-muted mt-3">{intl.formatMessage({ id: "accounts.empty" })}</p>
           )}
           {profiles.data?.pagination && (
             <Pagination
@@ -266,47 +265,49 @@ export function AccountsPage() {
 
       {tab === "groups" && (
         <section>
-          <div className="hb-toolbar">
-            <Button onClick={() => setGroupModal({ group: null })}>
-              {intl.formatMessage({ id: "accounts.groups.createTitle" })}
-            </Button>
+          <div className="hb-account-grid">
+            <button
+              type="button"
+              className="hb-card hb-create-card"
+              onClick={() => setGroupModal({ group: null })}
+            >
+              <span className="hb-create-card__plus" aria-hidden="true">
+                +
+              </span>
+              <span>{intl.formatMessage({ id: "accounts.groups.createTitle" })}</span>
+            </button>
+            {groupsList.map((group) => (
+              <article key={group.id} className="hb-card">
+                <div className="hb-card__title-row">
+                  <h3>{group.name}</h3>
+                </div>
+                <p className="hb-muted">
+                  {intl.formatMessage(
+                    { id: "accounts.groups.memberCount" },
+                    { count: group.account_ids.length },
+                  )}
+                </p>
+                <div className="hb-actions">
+                  <Button variant="secondary" size="sm" onClick={() => setGroupModal({ group })}>
+                    {intl.formatMessage({ id: "accounts.groups.editTitle" })}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={archiveGroup.isPending}
+                    onClick={() => archiveGroup.mutate(group)}
+                  >
+                    {intl.formatMessage({ id: "common.archive" })}
+                  </Button>
+                  <Button variant="danger" size="sm" onClick={() => setDeleteTarget(group)}>
+                    {intl.formatMessage({ id: "accounts.groups.delete" })}
+                  </Button>
+                </div>
+              </article>
+            ))}
           </div>
-          {groupsList.length === 0 ? (
-            <div className="hb-card hb-empty">
-              <p>{intl.formatMessage({ id: "accounts.groups.empty" })}</p>
-            </div>
-          ) : (
-            <div className="hb-account-grid">
-              {groupsList.map((group) => (
-                <article key={group.id} className="hb-card">
-                  <div className="hb-card__title-row">
-                    <h3>{group.name}</h3>
-                  </div>
-                  <p className="hb-muted">
-                    {intl.formatMessage(
-                      { id: "accounts.groups.memberCount" },
-                      { count: group.account_ids.length },
-                    )}
-                  </p>
-                  <div className="hb-actions">
-                    <Button variant="secondary" size="sm" onClick={() => setGroupModal({ group })}>
-                      {intl.formatMessage({ id: "accounts.groups.editTitle" })}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={archiveGroup.isPending}
-                      onClick={() => archiveGroup.mutate(group)}
-                    >
-                      {intl.formatMessage({ id: "common.archive" })}
-                    </Button>
-                    <Button variant="danger" size="sm" onClick={() => setDeleteTarget(group)}>
-                      {intl.formatMessage({ id: "accounts.groups.delete" })}
-                    </Button>
-                  </div>
-                </article>
-              ))}
-            </div>
+          {groupsList.length === 0 && (
+            <p className="hb-muted mt-3">{intl.formatMessage({ id: "accounts.groups.empty" })}</p>
           )}
           {groups.data?.pagination && (
             <Pagination
