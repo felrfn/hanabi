@@ -96,7 +96,7 @@ func (s *Store) Close() error {
 	}
 	var first error
 	if s.Read != nil {
-		if err := s.Read.Close(); err != nil && first == nil {
+		if err := s.Read.Close(); err != nil {
 			first = err
 		}
 	}
