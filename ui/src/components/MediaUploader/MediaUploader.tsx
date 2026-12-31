@@ -17,9 +17,11 @@ type Pending = {
 export function MediaUploader({
   value,
   onChange,
+  kind = "content",
 }: {
   value: MediaAsset[];
   onChange: (next: MediaAsset[]) => void;
+  kind?: "content" | "comment" | "avatar";
 }) {
   const intl = useIntl();
   const errorMessage = useErrorMessage();
@@ -91,6 +93,7 @@ export function MediaUploader({
     );
     try {
       const form = new FormData();
+      form.append("kind", kind);
       form.append("file", item.file);
       const response = await apiFetch<{ media: MediaAsset }>("/api/v1/media", {
         method: "POST",

@@ -21,6 +21,8 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireCSRF(w, r, sess) {
 		return
 	}
+	s.mediaMu.RLock()
+	defer s.mediaMu.RUnlock()
 	settings, err := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load upload settings")
@@ -31,6 +33,7 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid multipart upload")
 		return
 	}
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
 	for {
 		part, err := multipartReader.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -40,11 +43,21 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "invalid multipart upload")
 			return
 		}
+		if part.FormName() == "kind" {
+			data, readErr := io.ReadAll(io.LimitReader(part, 64))
+			_ = part.Close()
+			if readErr != nil {
+				writeError(w, http.StatusBadRequest, "invalid_request", "invalid media kind")
+				return
+			}
+			kind = strings.TrimSpace(string(data))
+			continue
+		}
 		if part.FormName() != "file" || part.FileName() == "" {
 			_ = part.Close()
 			continue
 		}
-		asset, err := s.media.Upload(r.Context(), admin.WorkspaceID, admin.Username, settings.MediaRoot, part.FileName(), part, settings.MaxUploadBytes, settings.AllowedMIMETypes)
+		asset, err := s.media.Upload(r.Context(), admin.WorkspaceID, admin.Username, settings.MediaRoot, kind, part.FileName(), part, settings.MaxUploadBytes, settings.AllowedMIMETypes)
 		_ = part.Close()
 		if err != nil {
 			var mediaErr *media.Error

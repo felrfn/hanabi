@@ -2,6 +2,7 @@ package models
 
 type MediaAsset struct {
 	ID           string `json:"id"`
+	Kind         string `json:"kind,omitempty"`
 	OriginalName string `json:"original_name"`
 	MimeType     string `json:"mime_type"`
 	SizeBytes    int64  `json:"size_bytes"`

@@ -89,7 +89,7 @@
     "settings.admin.updatePassword": "Update password",
     "settings.admin.passwordUpdated": "Password updated.",
     "settings.locations.section": "Locations",
-    "settings.locations.help": "These paths are read-only. Change them through process configuration or setup.",
+    "settings.locations.help": "Media root can be moved; other paths are read-only and follow process configuration or setup.",
     "settings.locations.database": "Database",
     "settings.locations.media": "Media root",
     "settings.locations.config": "Config directory",
@@ -568,6 +568,14 @@
     "setup.language.description": "Choose the interface language. You can change it later in Settings.",
     "setup.language.continue": "Continue",
     "setup.language.change": "Change language",
-    "setup.language.back": "Back to setup"
+    "setup.language.back": "Back to setup",
+    "settings.mediaRoot.label": "Move media root",
+    "settings.mediaRoot.help": "Existing media files are copied and verified at the new location. New uploads use the new root.",
+    "settings.mediaRoot.move": "Move media root",
+    "settings.mediaRoot.moved": "Media root moved.",
+    "error.invalid_media_root": "Media root path is invalid.",
+    "error.media_root_conflict": "The destination contains conflicting media files.",
+    "error.media_root_move_failed": "Failed to move media files.",
+    "error.invalid_media_kind": "Invalid media kind."
   }
 }

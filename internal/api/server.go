@@ -38,6 +38,7 @@ type Server struct {
 	web             http.Handler
 	version         string
 	unlockMu        sync.Mutex
+	mediaMu         sync.RWMutex
 	unlockFailures  map[string][]time.Time
 	publicMu        sync.Mutex
 	publicHits      map[string][]time.Time
@@ -73,6 +74,7 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/settings", s.handleGetSettings)
 		r.Patch("/settings", s.handlePatchSettings)
+		r.Get("/settings/browse", s.handleSettingsBrowse)
 		r.Post("/settings/password", s.handleChangePassword)
 		r.Get("/update", s.handleUpdateStatus)
 		r.Post("/update/check", s.handleUpdateCheck)

@@ -19,6 +19,7 @@ import (
 type MediaRecord struct {
 	ID            string
 	WorkspaceID   string
+	Kind          string
 	RelativePath  string
 	ThumbnailPath string
 	OriginalName  string
@@ -30,9 +31,9 @@ type MediaRecord struct {
 
 func (s *Store) CreateMediaAsset(ctx context.Context, rec MediaRecord) error {
 	_, err := s.Write.ExecContext(ctx, `
-		INSERT INTO media_assets (id, workspace_id, relative_path, thumbnail_path, original_name, mime_type, size_bytes, created_at, created_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		rec.ID, rec.WorkspaceID, rec.RelativePath, rec.ThumbnailPath, rec.OriginalName, rec.MimeType, rec.SizeBytes,
+		INSERT INTO media_assets (id, workspace_id, kind, relative_path, thumbnail_path, original_name, mime_type, size_bytes, created_at, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.WorkspaceID, rec.Kind, rec.RelativePath, rec.ThumbnailPath, rec.OriginalName, rec.MimeType, rec.SizeBytes,
 		rec.CreatedAt.UTC().Format(time.RFC3339Nano), rec.CreatedBy)
 	return err
 }
@@ -41,9 +42,9 @@ func (s *Store) GetMediaRecord(ctx context.Context, workspaceID, mediaID string)
 	var rec MediaRecord
 	var created string
 	err := s.Read.QueryRowContext(ctx, `
-		SELECT id, workspace_id, relative_path, thumbnail_path, original_name, mime_type, size_bytes, created_at, created_by
+		SELECT id, workspace_id, kind, relative_path, thumbnail_path, original_name, mime_type, size_bytes, created_at, created_by
 		FROM media_assets WHERE id = ? AND workspace_id = ?`, mediaID, workspaceID).
-		Scan(&rec.ID, &rec.WorkspaceID, &rec.RelativePath, &rec.ThumbnailPath, &rec.OriginalName, &rec.MimeType, &rec.SizeBytes, &created, &rec.CreatedBy)
+		Scan(&rec.ID, &rec.WorkspaceID, &rec.Kind, &rec.RelativePath, &rec.ThumbnailPath, &rec.OriginalName, &rec.MimeType, &rec.SizeBytes, &created, &rec.CreatedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return rec, ErrNotFound
 	}
@@ -231,7 +232,7 @@ func (s *Store) ListContentsPage(ctx context.Context, workspaceID, stage string,
 
 func (s *Store) mediaItems(ctx context.Context, table, ownerCol, ownerID string) ([]models.MediaItem, error) {
 	rows, err := s.Read.QueryContext(ctx, fmt.Sprintf(`
-		SELECT i.id, m.id, m.original_name, m.mime_type, m.size_bytes, m.thumbnail_path
+		SELECT i.id, m.id, m.kind, m.original_name, m.mime_type, m.size_bytes, m.thumbnail_path
 		FROM %s i JOIN media_assets m ON m.id = i.media_id
 		WHERE i.%s = ? ORDER BY i.position`, table, ownerCol), ownerID)
 	if err != nil {
@@ -242,7 +243,7 @@ func (s *Store) mediaItems(ctx context.Context, table, ownerCol, ownerID string)
 	for rows.Next() {
 		var item models.MediaItem
 		var thumbnailPath string
-		if err := rows.Scan(&item.ID, &item.Media.ID, &item.Media.OriginalName, &item.Media.MimeType, &item.Media.SizeBytes, &thumbnailPath); err != nil {
+		if err := rows.Scan(&item.ID, &item.Media.ID, &item.Media.Kind, &item.Media.OriginalName, &item.Media.MimeType, &item.Media.SizeBytes, &thumbnailPath); err != nil {
 			return nil, err
 		}
 		item.Media.URL = "/api/v1/media/" + item.Media.ID

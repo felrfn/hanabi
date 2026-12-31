@@ -10,6 +10,8 @@ import (
 
 	"github.com/felrfn/hanabi/pkg/auth"
 	"github.com/felrfn/hanabi/pkg/backup"
+	"github.com/felrfn/hanabi/pkg/media"
+	"github.com/felrfn/hanabi/pkg/reset"
 )
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +78,7 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WorkspaceName       *string `json:"workspace_name"`
 		Username            *string `json:"username"`
+		MediaRoot           *string `json:"media_root"`
 		MaxUploadBytes      *int64  `json:"max_upload_bytes"`
 		AllowedMIMETypes    *string `json:"allowed_mime_types"`
 		UploadIntervalUnit  *string `json:"upload_interval_unit"`
@@ -120,6 +123,54 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		admin.Username = username
 		changes["username"] = username
+	}
+	if req.MediaRoot != nil {
+		newRoot := filepath.Clean(strings.TrimSpace(*req.MediaRoot))
+		if strings.TrimSpace(*req.MediaRoot) == "" || !filepath.IsAbs(newRoot) {
+			writeFieldError(w, http.StatusBadRequest, "invalid_media_root", "media root must be an absolute path", map[string]string{"media_root": "path must be absolute"})
+			return
+		}
+		s.mediaMu.Lock()
+		settings, settingsErr := s.store.WorkspaceSettings(r.Context(), admin.WorkspaceID)
+		var moveErr error
+		if settingsErr != nil {
+			moveErr = settingsErr
+		} else {
+			oldRoot := settings.MediaRoot
+			if oldRoot == "" {
+				oldRoot = s.cfg.MediaRoot
+			}
+			keyFile := settings.CredentialKeyFile
+			if keyFile == "" {
+				keyFile = s.cfg.CredentialKeyFile
+			}
+			targets := resetTargetsFromConfig(configView{
+				DataDir:           s.cfg.DataDir,
+				ConfigDir:         s.cfg.ConfigDir,
+				ConfigFile:        s.cfg.ConfigFile,
+				DatabasePath:      s.cfg.DatabasePath,
+				MediaRoot:         newRoot,
+				CredentialKeyFile: keyFile,
+			})
+			if err := reset.Validate(targets); err != nil {
+				moveErr = &media.Error{Code: "invalid_media_root", Message: err.Error()}
+			} else if err := s.media.MoveRoot(r.Context(), oldRoot, newRoot); err != nil {
+				moveErr = err
+			} else if err := s.store.UpdateMediaRoot(r.Context(), admin.WorkspaceID, newRoot, now); err != nil {
+				moveErr = err
+			}
+		}
+		s.mediaMu.Unlock()
+		if moveErr != nil {
+			var mediaErr *media.Error
+			if errors.As(moveErr, &mediaErr) {
+				writeFieldError(w, http.StatusBadRequest, mediaErr.Code, mediaErr.Message, map[string]string{"media_root": mediaErr.Message})
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to move media root")
+			return
+		}
+		changes["media_root"] = newRoot
 	}
 	if req.MaxUploadBytes != nil || req.AllowedMIMETypes != nil || req.UploadIntervalUnit != nil || req.UploadIntervalValue != nil {
 		if err := s.content.UpdateWorkspaceOptions(r.Context(), admin.WorkspaceID, admin.Username, req.MaxUploadBytes, req.AllowedMIMETypes, req.UploadIntervalUnit, req.UploadIntervalValue); err != nil {

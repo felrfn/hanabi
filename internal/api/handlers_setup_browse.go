@@ -30,6 +30,17 @@ func (s *Server) handleSetupBrowse(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "setup_completed", "setup already completed")
 		return
 	}
+	s.serveBrowse(w, r)
+}
+
+func (s *Server) handleSettingsBrowse(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	s.serveBrowse(w, r)
+}
+
+func (s *Server) serveBrowse(w http.ResponseWriter, r *http.Request) {
 	path, err := resolveBrowsePath(r.URL.Query().Get("path"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "browse_invalid_path", err.Error())

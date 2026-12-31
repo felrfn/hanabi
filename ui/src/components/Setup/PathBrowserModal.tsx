@@ -25,6 +25,7 @@ type PathBrowserModalProps = {
   initialFilename?: string;
   onSelect: (path: string) => void;
   onHide: () => void;
+  browseEndpoint?: string;
 };
 
 export function PathBrowserModal({
@@ -34,6 +35,7 @@ export function PathBrowserModal({
   initialFilename,
   onSelect,
   onHide,
+  browseEndpoint = "/api/v1/setup/browse",
 }: PathBrowserModalProps) {
   const intl = useIntl();
   const errorMessage = useErrorMessage();
@@ -44,9 +46,9 @@ export function PathBrowserModal({
   const [filenameError, setFilenameError] = useState("");
 
   const browse = useQuery({
-    queryKey: ["setup-browse", requestedPath],
+    queryKey: ["path-browse", browseEndpoint, requestedPath],
     queryFn: () =>
-      apiFetch<BrowseResponse>(`/api/v1/setup/browse?path=${encodeURIComponent(requestedPath)}`),
+      apiFetch<BrowseResponse>(`${browseEndpoint}?path=${encodeURIComponent(requestedPath)}`),
     retry: false,
   });
 

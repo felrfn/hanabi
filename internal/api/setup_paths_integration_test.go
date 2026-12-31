@@ -236,3 +236,65 @@ func TestSetupCustomPathsPersistAndReset(t *testing.T) {
 		t.Fatalf("custom credential key should be removed: %v", err)
 	}
 }
+
+func TestSettingsMediaRootMoveAndBrowse(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testConfig(dir)
+	_, store, _, doJSON := newSetupTestServer(t, cfg)
+	status, body := doJSON("POST", "/api/v1/setup", map[string]any{
+		"workspace_name": "WS", "username": "admin", "password": "password123",
+		"media_root": cfg.MediaRoot, "credential_key_file": cfg.CredentialKeyFile,
+	}, "")
+	if status != http.StatusCreated {
+		t.Fatalf("setup: %d %v", status, body)
+	}
+	status, body = doJSON("GET", "/api/v1/auth/session", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("session: %d %v", status, body)
+	}
+	csrf := body["csrf_token"].(string)
+	status, body = doJSON("POST", "/api/v1/auth/login", map[string]any{
+		"username": "admin", "password": "password123",
+	}, csrf)
+	if status != http.StatusOK {
+		t.Fatalf("login: %d %v", status, body)
+	}
+	csrf = body["csrf_token"].(string)
+
+	source := filepath.Join(cfg.MediaRoot, "content", "ws", "2026", "12", "a.png")
+	if err := os.MkdirAll(filepath.Dir(source), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("pixel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, body = doJSON("GET", "/api/v1/settings/browse?path="+url.QueryEscape(filepath.Dir(source)), nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("settings browse: %d %v", status, body)
+	}
+	newRoot := filepath.Join(dir, "moved-media")
+	status, body = doJSON("PATCH", "/api/v1/settings", map[string]any{"media_root": newRoot}, csrf)
+	if status != http.StatusOK {
+		t.Fatalf("move media root: %d %v", status, body)
+	}
+	data, err := os.ReadFile(filepath.Join(newRoot, "content", "ws", "2026", "12", "a.png"))
+	if err != nil || string(data) != "pixel" {
+		t.Fatalf("moved file = %q err=%v", data, err)
+	}
+	workspaceID, err := store.FirstWorkspaceID(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := store.WorkspaceSettings(t.Context(), workspaceID)
+	if err != nil || settings.MediaRoot != newRoot {
+		t.Fatalf("stored media root = %q err=%v", settings.MediaRoot, err)
+	}
+	status, body = doJSON("PATCH", "/api/v1/settings", map[string]any{"media_root": filepath.Join(newRoot, "nested")}, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("overlapping media root: %d %v", status, body)
+	}
+	status, body = doJSON("PATCH", "/api/v1/settings", map[string]any{"media_root": "relative"}, csrf)
+	if status != http.StatusBadRequest {
+		t.Fatalf("relative media root: %d %v", status, body)
+	}
+}

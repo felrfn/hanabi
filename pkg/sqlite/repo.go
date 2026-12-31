@@ -170,6 +170,17 @@ func (s *Store) WorkspaceSettings(ctx context.Context, workspaceID string) (mode
 	}, nil
 }
 
+func (s *Store) UpdateMediaRoot(ctx context.Context, workspaceID, mediaRoot string, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	result, err := s.Write.ExecContext(ctx, `
+		UPDATE workspace_settings SET media_root = ?, updated_at = ?
+		WHERE workspace_id = ?`, mediaRoot, ts, workspaceID)
+	if err != nil {
+		return err
+	}
+	return requireOneRow(result)
+}
+
 func (s *Store) LogActivity(ctx context.Context, workspaceID, actor, action, entityType, entityID string, metadata map[string]any) error {
 	ts := time.Now().UTC().Format(time.RFC3339Nano)
 	return logActivityTx(ctx, s.Write, workspaceID, actor, action, entityType, entityID, metadata, ts)

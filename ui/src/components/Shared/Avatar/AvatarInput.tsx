@@ -37,6 +37,7 @@ export function AvatarInput({
               setUploading(true);
               try {
                 const form = new FormData();
+                form.append("kind", "avatar");
                 form.append("file", file);
                 const result = await apiFetch<{ media: MediaAsset }>("/api/v1/media", {
                   method: "POST",

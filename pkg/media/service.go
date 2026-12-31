@@ -1,7 +1,9 @@
 package media
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -92,7 +94,47 @@ func extensionForMIME(mimeType string) (string, bool) {
 	return "", false
 }
 
-func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, originalName string, reader io.Reader, maxBytes int64, allowedMIMEs string) (models.MediaAsset, error) {
+func normalizeKind(kind string) (string, bool) {
+	switch strings.TrimSpace(kind) {
+	case "", "content":
+		return "content", true
+	case "comment":
+		return "comment", true
+	case "avatar":
+		return "avatar", true
+	default:
+		return "", false
+	}
+}
+
+func mediaRelativePath(kind, workspaceID, id, ext string, now time.Time) string {
+	local := now.UTC()
+	switch kind {
+	case "avatar":
+		return filepath.ToSlash(filepath.Join(".avatars", workspaceID, id+ext))
+	case "comment":
+		return filepath.ToSlash(filepath.Join("comment", workspaceID, local.Format("2006"), local.Format("01"), id+ext))
+	default:
+		return filepath.ToSlash(filepath.Join("content", workspaceID, local.Format("2006"), local.Format("01"), id+ext))
+	}
+}
+
+func mediaThumbnailPath(kind, workspaceID, id string) string {
+	switch kind {
+	case "comment":
+		return filepath.ToSlash(filepath.Join("comment", ".thumbnails", workspaceID, id+".jpg"))
+	case "content":
+		return filepath.ToSlash(filepath.Join("content", ".thumbnails", workspaceID, id+".jpg"))
+	default:
+		return ""
+	}
+}
+
+func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, kind, originalName string, reader io.Reader, maxBytes int64, allowedMIMEs string) (models.MediaAsset, error) {
+	kind, ok := normalizeKind(kind)
+	if !ok {
+		return models.MediaAsset{}, invalid("invalid_media_kind", "media kind must be content, comment, or avatar")
+	}
 	allowed := map[string]bool{}
 	for _, mimeType := range strings.Split(allowedMIMEs, ",") {
 		mimeType = strings.ToLower(strings.TrimSpace(mimeType))
@@ -152,13 +194,16 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 	if !allowed[mimeType] {
 		return models.MediaAsset{}, invalid("invalid_mime", "file type is not allowed")
 	}
+	if kind == "avatar" && !strings.HasPrefix(mimeType, "image/") {
+		return models.MediaAsset{}, invalid("invalid_mime", "avatar must be an image")
+	}
 	ext, ok := extensionForMIME(mimeType)
 	if !ok {
 		return models.MediaAsset{}, invalid("invalid_mime", "file type is not supported")
 	}
 	now := time.Now()
-	local := now.UTC()
-	relative := filepath.ToSlash(filepath.Join(workspaceID, local.Format("2006"), local.Format("01"), uuid.NewString()+ext))
+	id := uuid.NewString()
+	relative := mediaRelativePath(kind, workspaceID, id, ext, now)
 	finalPath := filepath.Join(mediaRoot, filepath.FromSlash(relative))
 	if err := os.MkdirAll(filepath.Dir(finalPath), 0o700); err != nil {
 		return models.MediaAsset{}, fmt.Errorf("create media directory: %w", err)
@@ -170,17 +215,19 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 		return models.MediaAsset{}, fmt.Errorf("move upload: %w", err)
 	}
 	thumbnailRelative := ""
-	if strings.HasPrefix(mimeType, "video/") {
-		candidate := strings.TrimSuffix(relative, filepath.Ext(relative)) + ".thumb.jpg"
+	if candidate := mediaThumbnailPath(kind, workspaceID, id); candidate != "" && strings.HasPrefix(mimeType, "video/") {
 		candidateFull := filepath.Join(mediaRoot, filepath.FromSlash(candidate))
+		if err := os.MkdirAll(filepath.Dir(candidateFull), 0o700); err != nil {
+			return models.MediaAsset{}, fmt.Errorf("create thumbnail directory: %w", err)
+		}
 		if generateVideoThumbnail(ctx, finalPath, candidateFull) {
 			thumbnailRelative = candidate
 		}
 	}
-	id := uuid.NewString()
 	asset := sqlite.MediaRecord{
 		ID:            id,
 		WorkspaceID:   workspaceID,
+		Kind:          kind,
 		RelativePath:  relative,
 		ThumbnailPath: thumbnailRelative,
 		OriginalName:  filepath.Base(originalName),
@@ -202,6 +249,7 @@ func (s *Service) Upload(ctx context.Context, workspaceID, actor, mediaRoot, ori
 	}
 	return models.MediaAsset{
 		ID:           id,
+		Kind:         kind,
 		OriginalName: asset.OriginalName,
 		MimeType:     mimeType,
 		SizeBytes:    size,
@@ -240,6 +288,175 @@ func (s *Service) OpenThumbnail(ctx context.Context, workspaceID, mediaID, media
 		return "", "", invalid("not_found", "thumbnail file not found")
 	}
 	return full, "image/jpeg", nil
+}
+
+func (s *Service) MoveRoot(ctx context.Context, oldRoot, newRoot string) error {
+	newRoot = strings.TrimSpace(newRoot)
+	if newRoot == "" || !filepath.IsAbs(newRoot) {
+		return invalid("invalid_media_root", "media root must be an absolute path")
+	}
+	oldAbs, err := filepath.Abs(oldRoot)
+	if err != nil {
+		return invalid("invalid_media_root", "old media root is invalid")
+	}
+	newAbs, err := filepath.Abs(newRoot)
+	if err != nil {
+		return invalid("invalid_media_root", "media root must be an absolute path")
+	}
+	if filepath.Clean(oldAbs) == filepath.Clean(newAbs) {
+		return invalid("invalid_media_root", "new media root must differ from the current media root")
+	}
+	if filepath.Dir(newAbs) == newAbs {
+		return invalid("invalid_media_root", "media root cannot be the filesystem root")
+	}
+	if pathsOverlap(oldAbs, newAbs) {
+		return invalid("invalid_media_root", "new media root must not overlap the current media root")
+	}
+	info, err := os.Stat(oldAbs)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if err := os.MkdirAll(newAbs, 0o700); err != nil {
+				return invalid("invalid_media_root", "media root is not writable")
+			}
+			return nil
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return invalid("invalid_media_root", "old media root is not a directory")
+	}
+	if err := os.MkdirAll(newAbs, 0o700); err != nil {
+		return invalid("invalid_media_root", "media root is not writable")
+	}
+	copied := make([]string, 0)
+	err = filepath.WalkDir(oldAbs, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if entry.IsDir() {
+			rel, err := filepath.Rel(oldAbs, path)
+			if err != nil {
+				return err
+			}
+			if rel == "." {
+				return nil
+			}
+			return os.MkdirAll(filepath.Join(newAbs, rel), 0o700)
+		}
+		rel, err := filepath.Rel(oldAbs, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(newAbs, rel)
+		if existing, err := os.Stat(target); err == nil {
+			if existing.IsDir() {
+				return invalid("media_root_conflict", "destination contains a conflicting directory")
+			}
+			same, err := sameFileContent(path, target)
+			if err != nil {
+				return err
+			}
+			if !same {
+				return invalid("media_root_conflict", "destination contains a conflicting file")
+			}
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		if err := copyFile(path, target); err != nil {
+			return err
+		}
+		if same, err := sameFileContent(path, target); err != nil || !same {
+			if err != nil {
+				return err
+			}
+			return invalid("media_root_conflict", "copied file verification failed")
+		}
+		copied = append(copied, target)
+		return nil
+	})
+	if err != nil {
+		for _, path := range copied {
+			_ = os.Remove(path)
+		}
+		var mediaErr *Error
+		if errors.As(err, &mediaErr) {
+			return err
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return invalid("media_root_move_failed", "media move was cancelled")
+		}
+		return invalid("media_root_move_failed", "failed to copy media files")
+	}
+	return nil
+}
+
+func copyFile(source, target string) error {
+	src, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	info, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	dst, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		return err
+	}
+	if err := dst.Sync(); err != nil {
+		_ = dst.Close()
+		return err
+	}
+	return dst.Close()
+}
+
+func sameFileContent(a, b string) (bool, error) {
+	ha, err := fileHash(a)
+	if err != nil {
+		return false, err
+	}
+	hb, err := fileHash(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(ha, hb), nil
+}
+
+func pathsOverlap(a, b string) bool {
+	return pathWithin(a, b) || pathWithin(b, a)
+}
+
+func pathWithin(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func fileHash(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return nil, err
+	}
+	return hash.Sum(nil), nil
 }
 
 func (s *Service) Open(ctx context.Context, workspaceID, mediaID, mediaRoot string) (string, string, error) {

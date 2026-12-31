@@ -89,7 +89,7 @@
     "settings.admin.updatePassword": "Perbarui password",
     "settings.admin.passwordUpdated": "Password diperbarui.",
     "settings.locations.section": "Lokasi",
-    "settings.locations.help": "Path ini hanya baca. Ubah lewat konfigurasi proses atau setup.",
+    "settings.locations.help": "Root media dapat dipindah; path lain hanya baca dan mengikuti konfigurasi proses atau setup.",
     "settings.locations.database": "Database",
     "settings.locations.media": "Root media",
     "settings.locations.config": "Direktori config",
@@ -568,6 +568,14 @@
     "setup.language.description": "Pilih bahasa antarmuka. Bahasa dapat diubah nanti di Pengaturan.",
     "setup.language.continue": "Lanjutkan",
     "setup.language.change": "Ganti bahasa",
-    "setup.language.back": "Kembali ke setup"
+    "setup.language.back": "Kembali ke setup",
+    "settings.mediaRoot.label": "Pindahkan root media",
+    "settings.mediaRoot.help": "File media yang ada disalin dan diverifikasi ke lokasi baru. Upload baru memakai root baru.",
+    "settings.mediaRoot.move": "Pindahkan root media",
+    "settings.mediaRoot.moved": "Root media dipindahkan.",
+    "error.invalid_media_root": "Path root media tidak valid.",
+    "error.media_root_conflict": "Tujuan berisi file media yang konflik.",
+    "error.media_root_move_failed": "Gagal memindahkan file media.",
+    "error.invalid_media_kind": "Jenis media tidak valid."
   }
 }

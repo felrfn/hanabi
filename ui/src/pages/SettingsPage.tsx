@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
 import { ModerationReasonsSection } from "src/components/Settings/ModerationReasonsSection";
+import { PathBrowserModal } from "src/components/Setup/PathBrowserModal";
 import { RequiredMark } from "src/components/Shared/RequiredMark";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { useErrorMessage, useLocale } from "src/core/i18n";
@@ -66,6 +67,9 @@ export function SettingsPage() {
   const [queueSaved, setQueueSaved] = useState(false);
   const [maxUploadMB, setMaxUploadMB] = useState("");
   const [uploadSaved, setUploadSaved] = useState(false);
+  const [mediaRootDraft, setMediaRootDraft] = useState("");
+  const [mediaRootSaved, setMediaRootSaved] = useState(false);
+  const [mediaRootBrowser, setMediaRootBrowser] = useState(false);
   const [autoCheck, setAutoCheck] = useState(true);
   const [updateError, setUpdateError] = useState("");
   const [customTimeZone, setCustomTimeZone] = useState(
@@ -92,6 +96,7 @@ export function SettingsPage() {
         ? String(Math.round(settings.data.settings.max_upload_bytes / (1024 * 1024)))
         : "",
     );
+    setMediaRootDraft(settings.data.locations.media_root);
     setAutoCheck(settings.data.settings.update_check_enabled);
   }, [settings.data]);
 
@@ -116,6 +121,17 @@ export function SettingsPage() {
       }),
     onSuccess: async () => {
       setQueueSaved(true);
+      await queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+  });
+
+  const saveMediaRoot = useMutation({
+    mutationFn: () =>
+      apiJSON<{ saved: boolean }>("/api/v1/settings", "PATCH", {
+        media_root: mediaRootDraft.trim(),
+      }),
+    onSuccess: async () => {
+      setMediaRootSaved(true);
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
   });
@@ -308,6 +324,7 @@ export function SettingsPage() {
           data.locations.database_path,
           data.locations.media_root,
           data.locations.credential_key_file,
+          mediaRootDraft,
         ]) && (
           <Alert variant="warning">
             {intl.formatMessage({ id: "settings.locations.cloudWarning" })}
@@ -323,6 +340,52 @@ export function SettingsPage() {
           <dt>{intl.formatMessage({ id: "settings.locations.credentialKey" })}</dt>
           <dd>{data.locations.credential_key_file}</dd>
         </dl>
+        {mediaRootSaved && (
+          <Alert variant="success">{intl.formatMessage({ id: "settings.mediaRoot.moved" })}</Alert>
+        )}
+        {saveMediaRoot.error instanceof ApiError && (
+          <Alert variant="danger">
+            {errorMessage(saveMediaRoot.error.code, saveMediaRoot.error.message)}
+          </Alert>
+        )}
+        <Form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setMediaRootSaved(false);
+            saveMediaRoot.mutate();
+          }}
+        >
+          <Form.Group className="mb-3" controlId="settings-media-root">
+            <Form.Label>{intl.formatMessage({ id: "settings.mediaRoot.label" })}</Form.Label>
+            <div className="hb-path-input">
+              <Form.Control
+                value={mediaRootDraft}
+                onChange={(event) => setMediaRootDraft(event.target.value)}
+                autoComplete="off"
+              />
+              <Button
+                type="button"
+                variant="outline-secondary"
+                onClick={() => setMediaRootBrowser(true)}
+              >
+                {intl.formatMessage({ id: "setup.browse" })}
+              </Button>
+            </div>
+            <Form.Text>{intl.formatMessage({ id: "settings.mediaRoot.help" })}</Form.Text>
+          </Form.Group>
+          <Button
+            type="submit"
+            disabled={
+              saveMediaRoot.isPending ||
+              mediaRootDraft.trim() === "" ||
+              mediaRootDraft.trim() === data.locations.media_root
+            }
+          >
+            {intl.formatMessage({
+              id: saveMediaRoot.isPending ? "common.saving" : "settings.mediaRoot.move",
+            })}
+          </Button>
+        </Form>
       </section>
 
       <section className="hb-card">
@@ -667,6 +730,19 @@ export function SettingsPage() {
             </Modal.Footer>
           </Form>
         </Modal>
+      )}
+      {mediaRootBrowser && (
+        <PathBrowserModal
+          mode="directory"
+          title={intl.formatMessage({ id: "setup.browser.mediaTitle" })}
+          initialPath={mediaRootDraft.trim() || data.locations.media_root || "~"}
+          browseEndpoint="/api/v1/settings/browse"
+          onSelect={(path) => {
+            setMediaRootDraft(path);
+            setMediaRootBrowser(false);
+          }}
+          onHide={() => setMediaRootBrowser(false)}
+        />
       )}
     </div>
   );

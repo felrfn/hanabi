@@ -202,7 +202,7 @@ function CommentModal({
           </Form.Group>
           <Form.Group className="mb-3">
             <Form.Label>{intl.formatMessage({ id: "distribution.commentMedia" })}</Form.Label>
-            <MediaUploader value={media} onChange={setMedia} />
+            <MediaUploader kind="comment" value={media} onChange={setMedia} />
           </Form.Group>
           <Form.Group className="mb-3">
             <Form.Label>{intl.formatMessage({ id: "distribution.commentLinks" })}</Form.Label>
