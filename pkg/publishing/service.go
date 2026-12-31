@@ -60,6 +60,188 @@ func (s *Service) ListLinks(ctx context.Context, workspaceID string) ([]models.L
 	return s.store.ListLinks(ctx, workspaceID)
 }
 
+func (s *Service) ListLinksPage(ctx context.Context, workspaceID, filter, query, sort string, page, pageSize int) ([]models.Link, models.Pagination, error) {
+	filter = strings.TrimSpace(filter)
+	if filter != "active" && filter != "archived" && filter != "all" {
+		filter = "all"
+	}
+	sort = strings.TrimSpace(sort)
+	switch sort {
+	case "name_asc", "name_desc", "usage_desc", "usage_asc", "newest":
+	default:
+		sort = "name_asc"
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 0 {
+		pageSize = 0
+	}
+	limit, offset := 0, 0
+	if pageSize > 0 {
+		limit = pageSize
+		offset = (page - 1) * pageSize
+	}
+	items, total, err := s.store.ListLinksPage(ctx, workspaceID, filter, query, sort, limit, offset)
+	if err != nil {
+		return nil, models.Pagination{}, err
+	}
+	totalPages := 0
+	if total > 0 && pageSize > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	return items, models.Pagination{Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages}, nil
+}
+
+type LinkDetail struct {
+	Link         models.Link              `json:"link"`
+	Usages       []models.LinkUsage       `json:"usages"`
+	Replacements []models.LinkReplacement `json:"replacements"`
+}
+
+func (s *Service) GetLinkDetail(ctx context.Context, workspaceID, linkID string) (LinkDetail, error) {
+	link, err := s.store.GetLink(ctx, workspaceID, linkID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return LinkDetail{}, invalid("not_found", "", "link not found")
+		}
+		return LinkDetail{}, err
+	}
+	usages, err := s.store.LinkUsagesForLink(ctx, workspaceID, linkID)
+	if err != nil {
+		return LinkDetail{}, err
+	}
+	replacements, err := s.store.ListLinkReplacements(ctx, workspaceID, linkID)
+	if err != nil {
+		return LinkDetail{}, err
+	}
+	link.UsageLocations = usages
+	link.UsageCount = len(usages)
+	return LinkDetail{Link: link, Usages: usages, Replacements: replacements}, nil
+}
+
+type LinkReplacementInput struct {
+	NewLinkID string     `json:"new_link_id"`
+	NewLink   *LinkInput `json:"new_link"`
+	UsageIDs  []string   `json:"usage_ids"`
+}
+
+type LinkReplacementPreview struct {
+	OldLink models.Link        `json:"old_link"`
+	NewLink models.Link        `json:"new_link"`
+	Usages  []models.LinkUsage `json:"usages"`
+}
+
+type LinkReplacementResult struct {
+	ID           string `json:"id"`
+	OldLinkID    string `json:"old_link_id"`
+	NewLinkID    string `json:"new_link_id"`
+	AppliedCount int    `json:"applied_count"`
+	TaskCount    int    `json:"task_count"`
+}
+
+func (s *Service) resolveReplacementLinks(ctx context.Context, workspaceID, oldLinkID, newLinkID string, newLink *LinkInput) (models.Link, models.Link, error) {
+	oldLink, err := s.store.GetLink(ctx, workspaceID, oldLinkID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.Link{}, models.Link{}, invalid("not_found", "", "link not found")
+		}
+		return models.Link{}, models.Link{}, err
+	}
+	newLinkID = strings.TrimSpace(newLinkID)
+	if newLinkID != "" {
+		if newLinkID == oldLinkID {
+			return models.Link{}, models.Link{}, invalid("invalid_replacement_link", "new_link_id", "replacement link must differ from the old link")
+		}
+		target, err := s.store.GetLink(ctx, workspaceID, newLinkID)
+		if err != nil {
+			if errors.Is(err, sqlite.ErrNotFound) {
+				return models.Link{}, models.Link{}, invalid("not_found", "new_link_id", "replacement link not found")
+			}
+			return models.Link{}, models.Link{}, err
+		}
+		if target.Archived {
+			return models.Link{}, models.Link{}, invalid("invalid_replacement_link", "new_link_id", "replacement link must be active")
+		}
+		return oldLink, target, nil
+	}
+	if newLink == nil {
+		return models.Link{}, models.Link{}, invalid("invalid_replacement_link", "new_link", "choose an active link or provide a new link")
+	}
+	input := *newLink
+	if err := validateLink(&input); err != nil {
+		return models.Link{}, models.Link{}, err
+	}
+	return oldLink, models.Link{Name: input.Name, URL: input.URL, Notes: input.Notes}, nil
+}
+
+func (s *Service) PreviewLinkReplacement(ctx context.Context, workspaceID, oldLinkID string, input LinkReplacementInput) (LinkReplacementPreview, error) {
+	oldLink, target, err := s.resolveReplacementLinks(ctx, workspaceID, oldLinkID, input.NewLinkID, input.NewLink)
+	if err != nil {
+		return LinkReplacementPreview{}, err
+	}
+	usages, err := s.store.LinkUsagesForLink(ctx, workspaceID, oldLinkID)
+	if err != nil {
+		return LinkReplacementPreview{}, err
+	}
+	return LinkReplacementPreview{OldLink: oldLink, NewLink: target, Usages: usages}, nil
+}
+
+func (s *Service) ReplaceLink(ctx context.Context, workspaceID, actor, oldLinkID string, input LinkReplacementInput) (LinkReplacementResult, error) {
+	_, target, err := s.resolveReplacementLinks(ctx, workspaceID, oldLinkID, input.NewLinkID, input.NewLink)
+	if err != nil {
+		return LinkReplacementResult{}, err
+	}
+	usages, err := s.store.LinkUsagesForLink(ctx, workspaceID, oldLinkID)
+	if err != nil {
+		return LinkReplacementResult{}, err
+	}
+	known := map[string]bool{}
+	for _, usage := range usages {
+		known[usage.ID] = true
+	}
+	selected := make([]string, 0, len(input.UsageIDs))
+	seen := map[string]bool{}
+	for _, id := range input.UsageIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		if !known[id] {
+			return LinkReplacementResult{}, invalid("invalid_usage", "usage_ids", "link usage does not belong to this link")
+		}
+		seen[id] = true
+		selected = append(selected, id)
+	}
+	record := sqlite.LinkReplacementRecord{
+		WorkspaceID:  workspaceID,
+		OldLinkID:    oldLinkID,
+		NewLinkID:    target.ID,
+		NewLinkName:  target.Name,
+		NewLinkURL:   target.URL,
+		NewLinkNotes: target.Notes,
+		UsageIDs:     selected,
+		CreatedBy:    actor,
+		Now:          time.Now(),
+	}
+	result, err := s.store.ApplyLinkReplacement(ctx, record)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return LinkReplacementResult{}, invalid("not_found", "", "link not found")
+		}
+		return LinkReplacementResult{}, invalid("replacement_failed", "", err.Error())
+	}
+	out := LinkReplacementResult{
+		ID: result.ID, OldLinkID: oldLinkID, NewLinkID: result.NewLinkID,
+		AppliedCount: result.AppliedCount, TaskCount: result.TaskCount,
+	}
+	_ = s.store.LogActivity(ctx, workspaceID, actor, "link.replaced", "link", oldLinkID, map[string]any{
+		"new_link_id": result.NewLinkID, "replacement_id": result.ID,
+		"applied_count": result.AppliedCount, "task_count": result.TaskCount,
+	})
+	return out, nil
+}
+
 func (s *Service) CreateLink(ctx context.Context, workspaceID, actor string, input LinkInput) (models.Link, error) {
 	if err := validateLink(&input); err != nil {
 		return models.Link{}, err

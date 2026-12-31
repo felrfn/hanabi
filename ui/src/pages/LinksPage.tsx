@@ -2,11 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Alert, Button, Form, Modal } from "react-bootstrap";
 import { useIntl } from "react-intl";
+import { Link as RouterLink } from "react-router-dom";
+import { Pagination } from "src/components/Shared/Pagination/Pagination";
 import { ApiError, apiFetch, apiJSON } from "src/core/api";
 import { type DeleteResult, deletionOutcomeMessage } from "src/core/deletion";
 import { useErrorMessage } from "src/core/i18n";
 import type { ModerationCase } from "src/core/moderation";
+import type { PaginationInfo } from "src/core/pagination";
 import type { Link } from "src/core/publishing";
+
+const PAGE_SIZE = 12;
 
 export function LinksPage() {
   const intl = useIntl();
@@ -14,11 +19,18 @@ export function LinksPage() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Link | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"active" | "archived" | "all">("active");
+  const [sort, setSort] = useState("name_asc");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const links = useQuery({
-    queryKey: ["links"],
-    queryFn: () => apiFetch<{ links: Link[] }>("/api/v1/links"),
+    queryKey: ["links", "list", page, search, filter, sort],
+    queryFn: () =>
+      apiFetch<{ links: Link[]; pagination: PaginationInfo }>(
+        `/api/v1/links?page=${page}&page_size=${PAGE_SIZE}&filter=${filter}&sort=${sort}&query=${encodeURIComponent(search.trim())}`,
+      ),
   });
   const moderationCases = useQuery({
     queryKey: ["moderation-cases"],
@@ -34,6 +46,14 @@ export function LinksPage() {
       if (snapshot.link_usage?.link_id) affectedLinkIDs.add(snapshot.link_usage.link_id);
     }
   }
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["links"] }),
+      queryClient.invalidateQueries({ queryKey: ["archive"] }),
+      queryClient.invalidateQueries({ queryKey: ["tasks"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ]);
+  };
   const save = useMutation({
     mutationFn: (input: {
       id?: string;
@@ -51,7 +71,7 @@ export function LinksPage() {
       setError("");
       setEditing(null);
       setShowCreate(false);
-      await queryClient.invalidateQueries({ queryKey: ["links"] });
+      await refresh();
     },
     onError: (err) =>
       setError(
@@ -71,10 +91,27 @@ export function LinksPage() {
     onSuccess: async () => {
       setError("");
       setNotice(intl.formatMessage({ id: "common.archived" }));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["links"] }),
-        queryClient.invalidateQueries({ queryKey: ["archive"] }),
-      ]);
+      await refresh();
+    },
+    onError: (err) =>
+      setError(
+        err instanceof ApiError
+          ? errorMessage(err.code, err.message)
+          : intl.formatMessage({ id: "error.generic" }),
+      ),
+  });
+  const restore = useMutation({
+    mutationFn: (link: Link) =>
+      apiJSON(`/api/v1/links/${link.id}`, "PATCH", {
+        name: link.name,
+        url: link.url,
+        notes: link.notes,
+        archived: false,
+      }),
+    onSuccess: async () => {
+      setError("");
+      setNotice(intl.formatMessage({ id: "common.restored" }));
+      await refresh();
     },
     onError: (err) =>
       setError(
@@ -88,10 +125,7 @@ export function LinksPage() {
     onSuccess: async (result) => {
       setError("");
       setNotice(deletionOutcomeMessage(intl, result.outcome));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["links"] }),
-        queryClient.invalidateQueries({ queryKey: ["archive"] }),
-      ]);
+      await refresh();
     },
     onError: (err) =>
       setError(
@@ -100,7 +134,8 @@ export function LinksPage() {
           : intl.formatMessage({ id: "error.generic" }),
       ),
   });
-  const activeLinks = (links.data?.links ?? []).filter((link) => !link.archived);
+  const items = links.data?.links ?? [];
+  const pagination = links.data?.pagination;
 
   return (
     <div className="hb-page">
@@ -119,6 +154,52 @@ export function LinksPage() {
           {error}
         </Alert>
       )}
+      <div className="hb-filter-grid hb-link-filters">
+        <Form.Group controlId="links-search">
+          <Form.Label>{intl.formatMessage({ id: "links.filter.search" })}</Form.Label>
+          <Form.Control
+            value={search}
+            placeholder={intl.formatMessage({ id: "links.filter.searchPlaceholder" })}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+        </Form.Group>
+        <Form.Group controlId="links-filter">
+          <Form.Label>{intl.formatMessage({ id: "links.filter.status" })}</Form.Label>
+          <Form.Select
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value as "active" | "archived" | "all");
+              setPage(1);
+            }}
+          >
+            <option value="active">{intl.formatMessage({ id: "links.filter.active" })}</option>
+            <option value="archived">{intl.formatMessage({ id: "links.filter.archived" })}</option>
+            <option value="all">{intl.formatMessage({ id: "links.filter.all" })}</option>
+          </Form.Select>
+        </Form.Group>
+        <Form.Group controlId="links-sort">
+          <Form.Label>{intl.formatMessage({ id: "links.filter.sort" })}</Form.Label>
+          <Form.Select
+            value={sort}
+            onChange={(event) => {
+              setSort(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="name_asc">{intl.formatMessage({ id: "links.sort.nameAsc" })}</option>
+            <option value="name_desc">{intl.formatMessage({ id: "links.sort.nameDesc" })}</option>
+            <option value="usage_desc">{intl.formatMessage({ id: "links.sort.usageDesc" })}</option>
+            <option value="usage_asc">{intl.formatMessage({ id: "links.sort.usageAsc" })}</option>
+            <option value="newest">{intl.formatMessage({ id: "links.sort.newest" })}</option>
+          </Form.Select>
+        </Form.Group>
+      </div>
+      {links.isError && (
+        <Alert variant="danger">{intl.formatMessage({ id: "error.generic" })}</Alert>
+      )}
       <div className="hb-account-grid">
         <button
           type="button"
@@ -133,15 +214,29 @@ export function LinksPage() {
           </span>
           <span>{intl.formatMessage({ id: "links.create" })}</span>
         </button>
-        {activeLinks.map((link) => (
+        {items.map((link) => (
           <article key={link.id} className="hb-card">
             <div className="hb-card__title-row">
-              <h3>{link.name}</h3>
-              {affectedLinkIDs.has(link.id) && (
-                <span className="hb-badge hb-badge--warning">
-                  {intl.formatMessage({ id: "moderation.badge.affected" })}
+              <h3>
+                <RouterLink to={`/links/${link.id}`} className="hb-card__title-link">
+                  {link.name}
+                </RouterLink>
+              </h3>
+              <div className="hb-chip-row">
+                {link.archived && (
+                  <span className="hb-badge hb-badge--muted">
+                    {intl.formatMessage({ id: "links.archivedBadge" })}
+                  </span>
+                )}
+                {affectedLinkIDs.has(link.id) && (
+                  <span className="hb-badge hb-badge--warning">
+                    {intl.formatMessage({ id: "moderation.badge.affected" })}
+                  </span>
+                )}
+                <span className="hb-badge hb-badge--muted">
+                  {intl.formatMessage({ id: "links.usageCount" }, { count: link.usage_count })}
                 </span>
-              )}
+              </div>
             </div>
             <p>
               <a href={link.url} target="_blank" rel="noopener noreferrer">
@@ -149,7 +244,16 @@ export function LinksPage() {
               </a>
             </p>
             {link.notes && <p className="hb-muted">{link.notes}</p>}
-            <div className="hb-actions">
+            {(link.usage_locations?.length ?? 0) > 0 && (
+              <div className="hb-link-locations">
+                {uniqueLocations(link).map((location) => (
+                  <span key={location} className="hb-badge hb-badge--muted">
+                    {location}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="hb-actions hb-actions--wrap">
               <Button
                 size="sm"
                 variant="secondary"
@@ -160,14 +264,25 @@ export function LinksPage() {
               >
                 {intl.formatMessage({ id: "common.edit" })}
               </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={archive.isPending}
-                onClick={() => archive.mutate(link)}
-              >
-                {intl.formatMessage({ id: "links.archive" })}
-              </Button>
+              {!link.archived ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={archive.isPending}
+                  onClick={() => archive.mutate(link)}
+                >
+                  {intl.formatMessage({ id: "links.archive" })}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={restore.isPending}
+                  onClick={() => restore.mutate(link)}
+                >
+                  {intl.formatMessage({ id: "common.restore" })}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="danger"
@@ -180,8 +295,11 @@ export function LinksPage() {
           </article>
         ))}
       </div>
-      {activeLinks.length === 0 && (
+      {!links.isLoading && items.length === 0 && (
         <p className="hb-muted">{intl.formatMessage({ id: "links.empty" })}</p>
+      )}
+      {pagination && (
+        <Pagination page={pagination.page} totalPages={pagination.total_pages} onChange={setPage} />
       )}
       {(showCreate || editing) && (
         <LinkModal
@@ -200,6 +318,20 @@ export function LinksPage() {
       )}
     </div>
   );
+}
+
+function uniqueLocations(link: Link) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const usage of link.usage_locations ?? []) {
+    const account = usage.account_handle || usage.account_name || usage.platform || "";
+    const label = [account, usage.content_title].filter(Boolean).join(" · ");
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      out.push(label);
+    }
+  }
+  return out.slice(0, 4);
 }
 
 function LinkModal({

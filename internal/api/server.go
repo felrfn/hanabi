@@ -116,8 +116,11 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/links", s.handleListLinks)
 		r.Post("/links", s.handleCreateLink)
+		r.Get("/links/{linkID}", s.handleGetLink)
 		r.Patch("/links/{linkID}", s.handleUpdateLink)
 		r.Delete("/links/{linkID}", s.handleDeleteLink)
+		r.Post("/links/{linkID}/replacement-preview", s.handlePreviewLinkReplacement)
+		r.Post("/links/{linkID}/replace", s.handleReplaceLink)
 		r.Get("/distributions/{distributionID}", s.handleGetDistribution)
 		r.Get("/distributions/{distributionID}/comments", s.handleListComments)
 		r.Post("/distributions/{distributionID}/comments", s.handleCreateComment)

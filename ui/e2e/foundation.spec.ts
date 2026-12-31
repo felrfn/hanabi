@@ -225,6 +225,34 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Account banned/ }).first()).toBeVisible();
 
   await page.getByRole("link", { name: "Links" }).click();
+  await page.getByRole("button", { name: "Create link" }).click();
+  await page.locator("#link-name").fill("Old promo");
+  await page.locator("#link-url").fill("https://example.com/old-promo");
+  await page.getByRole("button", { name: "Save link" }).click();
+  await page.getByRole("button", { name: "Create link" }).click();
+  await page.locator("#link-name").fill("New promo");
+  await page.locator("#link-url").fill("https://example.com/new-promo");
+  await page.getByRole("button", { name: "Save link" }).click();
+
+  const productLink = page.getByRole("link", { name: "Product page" });
+  await productLink.click();
+  await expect(page).toHaveURL(/\/links\/[^/]+$/);
+  await expect(page.getByText("Check the product page").first()).toBeVisible();
+  await page.getByRole("link", { name: "Back to links" }).click();
+
+  await page.getByRole("link", { name: "Old promo" }).click();
+  await page
+    .locator("#replacement-link-id")
+    .selectOption({ label: "New promo — https://example.com/new-promo" });
+  await page.getByRole("button", { name: "Preview impact" }).click();
+  await page.getByRole("button", { name: "Apply replacement" }).click();
+  await expect(page.getByText(/Replacement applied:/)).toBeVisible();
+  await expect(
+    page.locator(".hb-page__header .hb-badge").filter({ hasText: "Archived" }),
+  ).toBeVisible();
+  await expect(page.locator(".hb-link-history-row").filter({ hasText: "New promo" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to links" }).click();
+
   const linkCard = page.locator(".hb-card").filter({ hasText: "Product page" });
   await expect(linkCard).toBeVisible();
   await linkCard.getByRole("button", { name: "Archive", exact: true }).click();

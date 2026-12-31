@@ -16,6 +16,7 @@ import { ContentListPage } from "src/pages/ContentListPage";
 import { DashboardPage } from "src/pages/DashboardPage";
 import { DistributionDetailPage } from "src/pages/DistributionDetailPage";
 import { HistoryPage } from "src/pages/HistoryPage";
+import { LinkDetailPage } from "src/pages/LinkDetailPage";
 import { LinksPage } from "src/pages/LinksPage";
 import { LoginPage } from "src/pages/LoginPage";
 import { ModerationDetailPage } from "src/pages/ModerationDetailPage";
@@ -67,6 +68,7 @@ export function App() {
                     <Route path="accounts/:profileId" element={<AccountDetailPage />} />
                     <Route path="accounts/:profileId/edit" element={<AccountFormPage />} />
                     <Route path="links" element={<LinksPage />} />
+                    <Route path="links/:linkId" element={<LinkDetailPage />} />
                     <Route path="moderation" element={<ModerationPage />} />
                     <Route path="moderation/:caseId" element={<ModerationDetailPage />} />
                     <Route

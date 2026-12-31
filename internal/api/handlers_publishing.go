@@ -16,12 +16,71 @@ func (s *Server) handleListLinks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	links, err := s.publishing.ListLinks(r.Context(), admin.WorkspaceID)
+	page, pageSize := 1, 0
+	if r.URL.Query().Get("page") != "" || r.URL.Query().Get("page_size") != "" {
+		page, pageSize, _ = parsePagination(r, 12)
+	}
+	links, pagination, err := s.publishing.ListLinksPage(
+		r.Context(), admin.WorkspaceID,
+		r.URL.Query().Get("filter"), r.URL.Query().Get("query"), r.URL.Query().Get("sort"),
+		page, pageSize,
+	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load links")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"links": links})
+	writeJSON(w, http.StatusOK, map[string]any{"links": links, "pagination": pagination})
+}
+
+func (s *Server) handleGetLink(w http.ResponseWriter, r *http.Request) {
+	_, admin, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	detail, err := s.publishing.GetLinkDetail(r.Context(), admin.WorkspaceID, chi.URLParam(r, "linkID"))
+	if err != nil {
+		writePublishingError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"link": detail.Link, "usages": detail.Usages, "replacements": detail.Replacements,
+	})
+}
+
+func (s *Server) handlePreviewLinkReplacement(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req publishing.LinkReplacementInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	preview, err := s.publishing.PreviewLinkReplacement(r.Context(), admin.WorkspaceID, chi.URLParam(r, "linkID"), req)
+	if err != nil {
+		writePublishingError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"preview": preview})
+}
+
+func (s *Server) handleReplaceLink(w http.ResponseWriter, r *http.Request) {
+	sess, admin, ok := s.requireAdmin(w, r)
+	if !ok || !s.requireCSRF(w, r, sess) {
+		return
+	}
+	var req publishing.LinkReplacementInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	result, err := s.publishing.ReplaceLink(r.Context(), admin.WorkspaceID, admin.Username, chi.URLParam(r, "linkID"), req)
+	if err != nil {
+		writePublishingError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
 }
 
 func (s *Server) handleCreateLink(w http.ResponseWriter, r *http.Request) {

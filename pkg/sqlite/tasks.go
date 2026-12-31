@@ -266,3 +266,28 @@ func (s *Store) ReorderTasks(ctx context.Context, workspaceID string, orderedIDs
 	}
 	return tx.Commit()
 }
+
+func insertLinkTaskTx(ctx context.Context, tx *sqlx.Tx, workspaceID, distributionID, commentID, linkUsageID, linkID, title, ts string) error {
+	position, err := nextTaskPositionTx(ctx, tx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "Link replacement follow-up"
+	}
+	var commentArg, usageArg, linkArg any
+	if commentID != "" {
+		commentArg = commentID
+	}
+	if linkUsageID != "" {
+		usageArg = linkUsageID
+	}
+	if linkID != "" {
+		linkArg = linkID
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO tasks (id, workspace_id, type, status, position, title, distribution_id, comment_id, link_usage_id, link_id, created_at, updated_at)
+		VALUES (?, ?, 'link', 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
+		uuid.NewString(), workspaceID, position, title, distributionID, commentArg, usageArg, linkArg, ts, ts)
+	return err
+}

@@ -7,6 +7,8 @@ export type Link = {
   url: string;
   notes: string;
   archived: boolean;
+  usage_count: number;
+  usage_locations?: LinkUsage[];
 };
 
 export type LinkUsage = {
@@ -17,9 +19,58 @@ export type LinkUsage = {
   url: string;
   status: "planned" | "posted" | "missing" | "failed_verification";
   distribution_id?: string;
+  content_id?: string;
   content_title?: string;
   platform?: string;
   account_handle?: string;
+  account_name?: string;
+  comment_body?: string;
+  comment_status?: "pending" | "done";
+  comment_position?: number;
+  comment_archived?: boolean;
+};
+
+export type LinkReplacementDetail = {
+  usage_id: string;
+  comment_id: string;
+  distribution_id: string;
+  action: "applied" | "comment_task";
+  new_comment_id?: string;
+};
+
+export type LinkReplacement = {
+  id: string;
+  old_link_id: string;
+  new_link_id: string;
+  old_link_name: string;
+  old_link_url: string;
+  new_link_name: string;
+  new_link_url: string;
+  applied_count: number;
+  task_count: number;
+  details: LinkReplacementDetail[];
+  created_by: string;
+  created_at: string;
+};
+
+export type LinkDetail = {
+  link: Link;
+  usages: LinkUsage[];
+  replacements: LinkReplacement[];
+};
+
+export type LinkReplacementPreview = {
+  old_link: Link;
+  new_link: Link;
+  usages: LinkUsage[];
+};
+
+export type LinkReplacementResult = {
+  id: string;
+  old_link_id: string;
+  new_link_id: string;
+  applied_count: number;
+  task_count: number;
 };
 
 export type Comment = {
