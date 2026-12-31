@@ -165,6 +165,9 @@ func (s *Service) CreateComment(ctx context.Context, workspaceID, actor, distrib
 		return models.Comment{}, invalid("invalid_comment", "", err.Error())
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "comment.created", "comment", id, map[string]any{"distribution_id": distributionID})
+	if dist, err := s.store.GetDistribution(ctx, workspaceID, distributionID); err == nil && (dist.Stage == "cart" || dist.Stage == "posted") {
+		_ = s.store.EnsureCommentTaskForComment(ctx, workspaceID, id, body, time.Now())
+	}
 	return s.store.GetComment(ctx, workspaceID, id)
 }
 
@@ -216,6 +219,11 @@ func (s *Service) UpdateComment(ctx context.Context, workspaceID, actor, comment
 		}
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, action, "comment", commentID, nil)
+	if input.Body != nil || input.MediaIDs != nil || input.LinkIDs != nil {
+		if dist, err := s.store.GetDistribution(ctx, workspaceID, current.DistributionID); err == nil && (dist.Stage == "cart" || dist.Stage == "posted") {
+			_ = s.store.EnsureCommentTaskForComment(ctx, workspaceID, commentID, body, time.Now())
+		}
+	}
 	if input.Status != nil && *input.Status == "done" && current.ReplacesCommentID != "" {
 		_ = s.store.ResolveModerationCasesForComment(ctx, workspaceID, actor, current.ReplacesCommentID, time.Now())
 	}
@@ -223,6 +231,11 @@ func (s *Service) UpdateComment(ctx context.Context, workspaceID, actor, comment
 }
 
 func (s *Service) DeleteComment(ctx context.Context, workspaceID, actor, commentID string) (deletion.Outcome, error) {
+	if current, err := s.store.GetComment(ctx, workspaceID, commentID); err == nil {
+		if dist, err := s.store.GetDistribution(ctx, workspaceID, current.DistributionID); err == nil && (dist.Stage == "cart" || dist.Stage == "posted") {
+			_ = s.store.EnsureCommentTaskForComment(ctx, workspaceID, commentID, "Removed: "+current.Body, time.Now())
+		}
+	}
 	outcome, err := s.store.DeleteComment(ctx, workspaceID, commentID)
 	if err != nil {
 		if errors.Is(err, sqlite.ErrNotFound) {
@@ -354,6 +367,115 @@ func (s *Service) PublishDistribution(ctx context.Context, workspaceID, actor, d
 		_ = s.store.ResolveModerationCasesForDistribution(ctx, workspaceID, actor, dist.ReplacesDistributionID, time.Now())
 	}
 	return s.store.PublicationRecord(ctx, workspaceID, distributionID)
+}
+
+type BulkPublishInput struct {
+	DistributionIDs []string `json:"distribution_ids"`
+	PublishedAt     string   `json:"published_at"`
+	URL             string   `json:"url"`
+	Note            string   `json:"note"`
+}
+
+func (s *Service) BulkPublish(ctx context.Context, workspaceID, actor, contentID string, input BulkPublishInput) ([]models.PublicationRecord, error) {
+	publishedAt, err := normalizePublishedAt(input.PublishedAt)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePublicationURL(input.URL); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(input.DistributionIDs))
+	seen := map[string]bool{}
+	for _, id := range input.DistributionIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil, invalid("invalid_distribution", "distribution_ids", "select at least one target")
+	}
+	content, err := s.store.GetContent(ctx, workspaceID, contentID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return nil, invalid("not_found", "", "content not found")
+		}
+		return nil, err
+	}
+	byID := map[string]models.Distribution{}
+	for _, dist := range content.Distributions {
+		byID[dist.ID] = dist
+	}
+	variants := map[string]models.ContentVariant{}
+	for _, variant := range content.Variants {
+		variants[variant.ID] = variant
+	}
+	records := make([]models.PublicationRecord, 0, len(ids))
+	snapshots := make([]string, 0, len(ids))
+	replaced := make([]string, 0, len(ids))
+	for _, id := range ids {
+		dist, ok := byID[id]
+		if !ok {
+			return nil, invalid("invalid_distribution", "distribution_ids", "target does not belong to this content")
+		}
+		if dist.Stage != "cart" {
+			return nil, invalid("invalid_stage", "distribution_ids", "only targets in Ready to Post can be marked done")
+		}
+		if dist.Status == "cancelled" {
+			return nil, invalid("distribution_cancelled", "", "cancelled distribution cannot be published")
+		}
+		if _, err := s.store.PublicationRecord(ctx, workspaceID, id); err == nil {
+			return nil, invalid("already_published", "", "distribution already has a publication record")
+		} else if !errors.Is(err, sqlite.ErrNotFound) {
+			return nil, err
+		}
+		caption := ""
+		media := []models.MediaItem{}
+		if variant, ok := variants[dist.VariantID]; ok {
+			caption = variant.Caption
+			media = variant.Media
+		}
+		if dist.CaptionOverride != nil {
+			caption = *dist.CaptionOverride
+		}
+		if dist.MediaOverridden {
+			media = dist.Media
+		}
+		mediaJSON, err := json.Marshal(media)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, models.PublicationRecord{
+			ID: uuid.NewString(), DistributionID: id, PublishedAt: publishedAt,
+			URL: strings.TrimSpace(input.URL), Note: strings.TrimSpace(input.Note),
+			SnapshotCaption: caption, SnapshotMedia: media,
+		})
+		snapshots = append(snapshots, string(mediaJSON))
+		if dist.ReplacesDistributionID != "" {
+			replaced = append(replaced, dist.ReplacesDistributionID)
+		}
+	}
+	if err := s.store.BulkCreatePublicationRecords(ctx, workspaceID, records, snapshots, time.Now()); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, invalid("already_published", "", "distribution already has a publication record")
+		}
+		return nil, err
+	}
+	out := make([]models.PublicationRecord, 0, len(records))
+	for _, rec := range records {
+		_ = s.store.LogActivity(ctx, workspaceID, actor, "distribution.published_bulk", "distribution", rec.DistributionID, map[string]any{"url": rec.URL})
+		stored, err := s.store.PublicationRecord(ctx, workspaceID, rec.DistributionID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, stored)
+	}
+	for _, distID := range replaced {
+		_ = s.store.ResolveModerationCasesForDistribution(ctx, workspaceID, actor, distID, time.Now())
+	}
+	return out, nil
 }
 
 func (s *Service) UpdatePublicationRecord(ctx context.Context, workspaceID, actor, recordID, publishedAt, urlValue, note string) (models.PublicationRecord, error) {

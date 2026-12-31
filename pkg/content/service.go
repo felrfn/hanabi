@@ -90,10 +90,14 @@ type TargetResult struct {
 }
 
 type UpdateDistributionInput struct {
-	Status           *string `json:"status"`
-	Stage            *string `json:"stage"`
-	PlannedDate      *string `json:"planned_date"`
-	ClearPlannedDate bool    `json:"clear_planned_date"`
+	Status               *string   `json:"status"`
+	Stage                *string   `json:"stage"`
+	PlannedDate          *string   `json:"planned_date"`
+	ClearPlannedDate     bool      `json:"clear_planned_date"`
+	CaptionOverride      *string   `json:"caption_override"`
+	ClearCaptionOverride bool      `json:"clear_caption_override"`
+	MediaIDs             *[]string `json:"media_ids"`
+	ClearMediaOverride   bool      `json:"clear_media_override"`
 }
 
 type PublicLink struct {
@@ -629,6 +633,33 @@ func (s *Service) UpdateDistribution(ctx context.Context, workspaceID, actor, di
 	if err := s.store.UpdateDistribution(ctx, workspaceID, distributionID, status, stage, plannedSet, planned, time.Now()); err != nil {
 		return models.Distribution{}, err
 	}
+	captionSet := input.ClearCaptionOverride || input.CaptionOverride != nil
+	caption := input.CaptionOverride
+	if input.ClearCaptionOverride {
+		caption = nil
+	}
+	mediaSet := input.MediaIDs != nil
+	var mediaIDs []string
+	if input.MediaIDs != nil {
+		mediaIDs = *input.MediaIDs
+	}
+	if captionSet || mediaSet || input.ClearMediaOverride {
+		if err := s.store.UpdateDistributionOverrides(ctx, workspaceID, distributionID, captionSet, caption, mediaSet, input.ClearMediaOverride, mediaIDs, time.Now()); err != nil {
+			if errors.Is(err, sqlite.ErrNotFound) {
+				return models.Distribution{}, invalid("not_found", "", "distribution not found")
+			}
+			return models.Distribution{}, invalid("invalid_request", "", err.Error())
+		}
+	}
+	if stage != nil {
+		if *stage == "cart" {
+			if err := s.store.EnsurePostTask(ctx, workspaceID, distributionID, time.Now()); err != nil {
+				return models.Distribution{}, err
+			}
+		} else {
+			_ = s.store.ClosePostTask(ctx, workspaceID, distributionID, time.Now())
+		}
+	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "distribution.updated", "distribution", distributionID, nil)
 	_ = current
 	return s.store.GetDistribution(ctx, workspaceID, distributionID)
@@ -784,4 +815,68 @@ func (s *Service) UpdateWorkspaceOptions(ctx context.Context, workspaceID, actor
 	}
 	_ = s.store.LogActivity(ctx, workspaceID, actor, "settings.queue_updated", "workspace", workspaceID, nil)
 	return nil
+}
+
+func (s *Service) PostingSession(ctx context.Context, workspaceID, contentID string, distributionIDs []string) (models.PostingSession, error) {
+	content, err := s.store.GetContent(ctx, workspaceID, contentID)
+	if err != nil {
+		if errors.Is(err, sqlite.ErrNotFound) {
+			return models.PostingSession{}, invalid("not_found", "", "content not found")
+		}
+		return models.PostingSession{}, err
+	}
+	wanted := map[string]bool{}
+	for _, id := range distributionIDs {
+		if id != "" {
+			wanted[id] = true
+		}
+	}
+	distributions := make([]models.Distribution, 0)
+	for _, dist := range content.Distributions {
+		if len(wanted) > 0 {
+			if !wanted[dist.ID] {
+				continue
+			}
+		} else if dist.Stage != "cart" {
+			continue
+		}
+		distributions = append(distributions, dist)
+	}
+	if len(wanted) > 0 && len(distributions) != len(wanted) {
+		return models.PostingSession{}, invalid("invalid_distribution", "distribution_ids", "one or more distributions do not belong to this content")
+	}
+	variants := map[string]models.ContentVariant{}
+	for _, variant := range content.Variants {
+		variants[variant.ID] = variant
+	}
+	result := models.PostingSession{
+		ContentID: content.ID, ContentTitle: content.Title, PublicCode: content.PublicCode,
+		Targets: make([]models.PostingTarget, 0, len(distributions)),
+	}
+	for _, dist := range distributions {
+		caption := ""
+		media := []models.MediaItem{}
+		if variant, ok := variants[dist.VariantID]; ok {
+			caption = variant.Caption
+			media = variant.Media
+		}
+		if dist.CaptionOverride != nil {
+			caption = *dist.CaptionOverride
+		}
+		if dist.MediaOverridden {
+			media = dist.Media
+		}
+		comments, err := s.store.ListComments(ctx, workspaceID, dist.ID)
+		if err != nil {
+			return models.PostingSession{}, err
+		}
+		target := models.PostingTarget{Distribution: dist, Caption: caption, Media: media, Comments: comments}
+		if record, err := s.store.PublicationRecord(ctx, workspaceID, dist.ID); err == nil {
+			target.PublicationRecord = &record
+		} else if !errors.Is(err, sqlite.ErrNotFound) {
+			return models.PostingSession{}, err
+		}
+		result.Targets = append(result.Targets, target)
+	}
+	return result, nil
 }

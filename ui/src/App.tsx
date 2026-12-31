@@ -20,9 +20,11 @@ import { LinksPage } from "src/pages/LinksPage";
 import { LoginPage } from "src/pages/LoginPage";
 import { ModerationDetailPage } from "src/pages/ModerationDetailPage";
 import { ModerationPage } from "src/pages/ModerationPage";
+import { PostingSessionPage } from "src/pages/PostingSessionPage";
 import { ReplacementPage } from "src/pages/ReplacementPage";
 import { SettingsPage } from "src/pages/SettingsPage";
 import { SetupPage } from "src/pages/SetupPage";
+import { TasksPage } from "src/pages/TasksPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -57,6 +59,8 @@ export function App() {
                     <Route path="content/new" element={<ContentFormPage />} />
                     <Route path="content/:contentId" element={<ContentDetailPage />} />
                     <Route path="content/:contentId/edit" element={<ContentFormPage />} />
+                    <Route path="content/:contentId/posting" element={<PostingSessionPage />} />
+                    <Route path="tasks" element={<TasksPage />} />
                     <Route path="calendar" element={<CalendarPage />} />
                     <Route path="accounts" element={<AccountsPage />} />
                     <Route path="accounts/new" element={<AccountFormPage />} />

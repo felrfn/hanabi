@@ -24,6 +24,7 @@ import (
 	"github.com/felrfn/hanabi/pkg/publishing"
 	"github.com/felrfn/hanabi/pkg/setup"
 	"github.com/felrfn/hanabi/pkg/sqlite"
+	"github.com/felrfn/hanabi/pkg/tasks"
 	"github.com/felrfn/hanabi/pkg/update"
 )
 
@@ -44,7 +45,7 @@ func newSetupTestServer(t *testing.T, cfg config.Config) (*httptest.Server, *sql
 	server := httptest.NewServer(api.NewServer(
 		cfg, store, setup.NewService(store), auth.NewService(store),
 		accounts.NewService(store, vault), content.NewService(store), media.NewService(store),
-		moderation.NewService(store), publishing.NewService(store), update.NewService(store, ""),
+		moderation.NewService(store), publishing.NewService(store), tasks.NewService(store), update.NewService(store, ""),
 		vault, sessions, web.New(), "test",
 	).Router())
 	t.Cleanup(server.Close)

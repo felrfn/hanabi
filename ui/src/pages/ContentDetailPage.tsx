@@ -36,6 +36,7 @@ export function ContentDetailPage() {
   const [error, setError] = useState("");
   const [variantModal, setVariantModal] = useState<{ variant: ContentVariant | null } | null>(null);
   const [targetModal, setTargetModal] = useState(false);
+  const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
 
   const content = useQuery({
     queryKey: ["content", contentId],
@@ -206,10 +207,32 @@ export function ContentDetailPage() {
 
       {tab === "targets" && (
         <section className="hb-page">
-          <div className="hb-toolbar">
+          <div className="hb-toolbar hb-actions--wrap">
             <Button onClick={() => setTargetModal(true)}>
               {intl.formatMessage({ id: "content.addTargets" })}
             </Button>
+            <Button
+              variant="secondary"
+              disabled={selectedTargets.length === 0}
+              onClick={() =>
+                navigate(`/content/${item.id}/posting?targets=${selectedTargets.join(",")}`)
+              }
+            >
+              {intl.formatMessage({ id: "content.bulkPost" }, { count: selectedTargets.length })}
+            </Button>
+            {item.distributions.some((distribution) => distribution.stage === "cart") && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const cartIDs = item.distributions
+                    .filter((distribution) => distribution.stage === "cart")
+                    .map((distribution) => distribution.id);
+                  setSelectedTargets(selectedTargets.length === cartIDs.length ? [] : cartIDs);
+                }}
+              >
+                {intl.formatMessage({ id: "content.selectAllCart" })}
+              </Button>
+            )}
           </div>
           {item.distributions.length === 0 ? (
             <div className="hb-card hb-empty">
@@ -221,6 +244,12 @@ export function ContentDetailPage() {
               groups={groups.data?.groups ?? []}
               profiles={profiles.data?.profiles ?? []}
               platformName={platformName}
+              selectedTargets={selectedTargets}
+              onToggleTarget={(id) =>
+                setSelectedTargets((current) =>
+                  current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+                )
+              }
               onChanged={refresh}
               onNotice={setNotice}
               onError={setError}
@@ -399,6 +428,8 @@ function TargetGroups({
   groups,
   profiles,
   platformName,
+  selectedTargets,
+  onToggleTarget,
   onChanged,
   onNotice,
   onError,
@@ -407,6 +438,8 @@ function TargetGroups({
   groups: AccountGroup[];
   profiles: AccountProfile[];
   platformName: (id: string) => string;
+  selectedTargets: string[];
+  onToggleTarget: (id: string) => void;
   onChanged: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -441,6 +474,8 @@ function TargetGroups({
               distribution={distribution}
               accountInfo={accounts.get(distribution.social_account_id)}
               platformName={platformName}
+              selected={selectedTargets.includes(distribution.id)}
+              onToggleTarget={() => onToggleTarget(distribution.id)}
               onChanged={onChanged}
               onNotice={onNotice}
               onError={onError}
@@ -473,6 +508,8 @@ function DistributionRow({
   distribution,
   accountInfo,
   platformName,
+  selected,
+  onToggleTarget,
   onChanged,
   onNotice,
   onError,
@@ -480,6 +517,8 @@ function DistributionRow({
   distribution: Distribution;
   accountInfo?: { account: SocialAccount; profileName: string };
   platformName: (id: string) => string;
+  selected: boolean;
+  onToggleTarget: () => void;
   onChanged: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -538,6 +577,18 @@ function DistributionRow({
   return (
     <div className="hb-distribution-row">
       <div className="hb-distribution-row__main">
+        {distribution.stage === "cart" && (
+          <input
+            type="checkbox"
+            className="hb-target-select"
+            checked={selected}
+            onChange={onToggleTarget}
+            aria-label={intl.formatMessage(
+              { id: "content.selectTarget" },
+              { account: accountName },
+            )}
+          />
+        )}
         <Avatar src={accountInfo?.account.avatar_url} name={accountName} size={38} />
         <div>
           <strong>{accountName}</strong>

@@ -72,3 +72,25 @@ type ActivityLogItem struct {
 	EntityID   string `json:"entity_id"`
 	CreatedAt  string `json:"created_at"`
 }
+
+type Task struct {
+	ID             string `json:"id"`
+	Type           string `json:"type"`
+	Status         string `json:"status"`
+	Position       int    `json:"position"`
+	Title          string `json:"title"`
+	DistributionID string `json:"distribution_id,omitempty"`
+	ContentID      string `json:"content_id,omitempty"`
+	ContentTitle   string `json:"content_title,omitempty"`
+	Platform       string `json:"platform,omitempty"`
+	AccountHandle  string `json:"account_handle,omitempty"`
+	AccountName    string `json:"account_name,omitempty"`
+	CommentID      string `json:"comment_id,omitempty"`
+	CommentBody    string `json:"comment_body,omitempty"`
+	LinkID         string `json:"link_id,omitempty"`
+	LinkUsageID    string `json:"link_usage_id,omitempty"`
+	LinkName       string `json:"link_name,omitempty"`
+	LinkURL        string `json:"link_url,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
+}

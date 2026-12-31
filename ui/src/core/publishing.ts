@@ -77,3 +77,25 @@ export type ActivityLogItem = {
   entity_id: string;
   created_at: string;
 };
+
+export type Task = {
+  id: string;
+  type: "post" | "comment" | "link";
+  status: "open" | "done";
+  position: number;
+  title: string;
+  distribution_id?: string;
+  content_id?: string;
+  content_title?: string;
+  platform?: string;
+  account_handle?: string;
+  account_name?: string;
+  comment_id?: string;
+  comment_body?: string;
+  link_id?: string;
+  link_usage_id?: string;
+  link_name?: string;
+  link_url?: string;
+  created_at: string;
+  updated_at: string;
+};

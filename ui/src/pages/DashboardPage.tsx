@@ -22,8 +22,50 @@ export function DashboardPage() {
   const pendingComments = dashboard.data?.pending_comments ?? [];
   const linksToCheck = dashboard.data?.links_to_check ?? [];
   const openModeration = dashboard.data?.open_moderation ?? [];
+  const tasks = dashboard.data?.tasks ?? [];
   return (
     <div className="hb-page">
+      <section className="hb-card">
+        <div className="hb-card__title-row">
+          <h2>{intl.formatMessage({ id: "dashboard.tasks.title" })}</h2>
+          <Link to="/tasks">{intl.formatMessage({ id: "dashboard.tasks.viewAll" })}</Link>
+        </div>
+        {tasks.length === 0 ? (
+          <p className="hb-muted">{intl.formatMessage({ id: "dashboard.tasks.empty" })}</p>
+        ) : (
+          <div className="hb-list hb-dashboard-list">
+            {tasks.map((task) => (
+              <Link
+                key={task.id}
+                to={
+                  task.distribution_id
+                    ? `/distributions/${task.distribution_id}`
+                    : task.content_id
+                      ? `/content/${task.content_id}`
+                      : "/tasks"
+                }
+                className="hb-list__row hb-list__link"
+              >
+                <div>
+                  <strong>
+                    {task.content_title ||
+                      task.title ||
+                      intl.formatMessage({ id: "content.untitled" })}
+                  </strong>
+                  <div className="hb-muted">
+                    {[task.platform, task.account_handle || task.account_name, task.comment_body]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </div>
+                <span className={`hb-badge hb-task-type hb-task-type--${task.type}`}>
+                  {intl.formatMessage({ id: `tasks.type.${task.type}` })}
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
       {openModeration.length > 0 && (
         <section className="hb-card">
           <h2>{intl.formatMessage({ id: "moderation.dashboard.section" })}</h2>

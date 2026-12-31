@@ -410,12 +410,18 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load moderation cases")
 		return
 	}
+	taskItems, err := s.tasks.List(r.Context(), admin.WorkspaceID, "open", 5)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ready":            data.Ready,
 		"scheduled":        data.Scheduled,
 		"pending_comments": pending,
 		"links_to_check":   linksToCheck,
 		"open_moderation":  openModeration,
+		"tasks":            taskItems,
 	})
 }
 

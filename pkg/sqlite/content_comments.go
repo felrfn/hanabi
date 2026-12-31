@@ -134,38 +134,45 @@ func (s *Store) CreateContentComment(ctx context.Context, rec ContentCommentReco
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id FROM distributions WHERE content_id = ? AND workspace_id = ? AND status != 'cancelled'`,
+		SELECT id, stage FROM distributions WHERE content_id = ? AND workspace_id = ? AND status != 'cancelled'`,
 		rec.ContentID, rec.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	var distributionIDs []string
+	type target struct{ id, stage string }
+	var targets []target
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var item target
+		if err := rows.Scan(&item.id, &item.stage); err != nil {
 			_ = rows.Close()
 			return err
 		}
-		distributionIDs = append(distributionIDs, id)
+		targets = append(targets, item)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
 		return err
 	}
 	_ = rows.Close()
-	for _, distributionID := range distributionIDs {
-		if err := insertCommentInstanceTx(ctx, tx, rec.WorkspaceID, distributionID, rec.ID, rec.Body, rec.MediaIDs, rec.LinkIDs, ts); err != nil {
+	for _, item := range targets {
+		instanceID, err := insertCommentInstanceTx(ctx, tx, rec.WorkspaceID, item.id, rec.ID, rec.Body, rec.MediaIDs, rec.LinkIDs, ts)
+		if err != nil {
 			return err
+		}
+		if item.stage == "cart" || item.stage == "posted" {
+			if err := upsertCommentTaskTx(ctx, tx, rec.WorkspaceID, item.id, instanceID, rec.Body, ts); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
 }
 
-func insertCommentInstanceTx(ctx context.Context, tx *sqlx.Tx, workspaceID, distributionID, sourceID, body string, mediaIDs, linkIDs []string, ts string) error {
+func insertCommentInstanceTx(ctx context.Context, tx *sqlx.Tx, workspaceID, distributionID, sourceID, body string, mediaIDs, linkIDs []string, ts string) (string, error) {
 	var maxPosition sql.NullInt64
 	if err := tx.GetContext(ctx, &maxPosition, `
 		SELECT MAX(position) FROM comments WHERE distribution_id = ?`, distributionID); err != nil {
-		return err
+		return "", err
 	}
 	position := 1
 	if maxPosition.Valid {
@@ -177,14 +184,17 @@ func insertCommentInstanceTx(ctx context.Context, tx *sqlx.Tx, workspaceID, dist
 		(id, workspace_id, distribution_id, body, position, status, source_comment_id, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
 		commentID, workspaceID, distributionID, body, position, sourceID, ts, ts); err != nil {
-		return err
+		return "", err
 	}
 	if err := replaceListedMediaTx(ctx, tx, "comment_media_items", "comment_id", commentID, mediaIDs); err != nil {
-		return err
+		return "", err
 	}
 	now, _ := time.Parse(time.RFC3339Nano, ts)
 	s := &Store{}
-	return s.syncCommentLinks(ctx, tx, workspaceID, commentID, linkIDs, now)
+	if err := s.syncCommentLinks(ctx, tx, workspaceID, commentID, linkIDs, now); err != nil {
+		return "", err
+	}
+	return commentID, nil
 }
 
 func (s *Store) contentCommentMediaIDs(ctx context.Context, exec *sqlx.Tx, commentID string) ([]string, error) {
@@ -247,37 +257,43 @@ func (s *Store) UpdateContentComment(ctx context.Context, workspaceID, contentID
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT c.id FROM comments c
+		SELECT c.id, c.distribution_id, d.stage FROM comments c
 		JOIN distributions d ON d.id = c.distribution_id
 		WHERE c.source_comment_id = ? AND c.overridden = 0 AND c.archived_at IS NULL
 		  AND d.workspace_id = ?`, commentID, workspaceID)
 	if err != nil {
 		return err
 	}
-	var instanceIDs []string
+	type instance struct{ id, distributionID, stage string }
+	var instances []instance
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var item instance
+		if err := rows.Scan(&item.id, &item.distributionID, &item.stage); err != nil {
 			_ = rows.Close()
 			return err
 		}
-		instanceIDs = append(instanceIDs, id)
+		instances = append(instances, item)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
 		return err
 	}
 	_ = rows.Close()
-	for _, instanceID := range instanceIDs {
+	for _, item := range instances {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, ts, instanceID); err != nil {
+			UPDATE comments SET body = ?, updated_at = ? WHERE id = ?`, body, ts, item.id); err != nil {
 			return err
 		}
-		if err := replaceListedMediaTx(ctx, tx, "comment_media_items", "comment_id", instanceID, mediaIDs); err != nil {
+		if err := replaceListedMediaTx(ctx, tx, "comment_media_items", "comment_id", item.id, mediaIDs); err != nil {
 			return err
 		}
-		if err := s.syncCommentLinks(ctx, tx, workspaceID, instanceID, linkIDs, now); err != nil {
+		if err := s.syncCommentLinks(ctx, tx, workspaceID, item.id, linkIDs, now); err != nil {
 			return err
+		}
+		if item.stage == "cart" || item.stage == "posted" {
+			if err := upsertCommentTaskTx(ctx, tx, workspaceID, item.distributionID, item.id, body, ts); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
@@ -298,6 +314,37 @@ func (s *Store) DeleteContentComment(ctx context.Context, workspaceID, contentID
 	}
 	if count == 0 {
 		return ErrNotFound
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.id, c.distribution_id, d.stage, c.body FROM comments c
+		JOIN distributions d ON d.id = c.distribution_id
+		WHERE c.source_comment_id = ? AND c.overridden = 0 AND c.archived_at IS NULL
+		  AND d.workspace_id = ?`, commentID, workspaceID)
+	if err != nil {
+		return err
+	}
+	type removedInstance struct{ id, distributionID, stage, body string }
+	var removed []removedInstance
+	for rows.Next() {
+		var item removedInstance
+		if err := rows.Scan(&item.id, &item.distributionID, &item.stage, &item.body); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		removed = append(removed, item)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, item := range removed {
+		if item.stage == "cart" || item.stage == "posted" {
+			if err := upsertCommentTaskTx(ctx, tx, workspaceID, item.distributionID, item.id, "Removed: "+item.body, now); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM comments WHERE source_comment_id = ? AND overridden = 0`, commentID); err != nil {
@@ -355,7 +402,7 @@ func (s *Store) CopyContentCommentsToDistribution(ctx context.Context, workspace
 		if err != nil {
 			return err
 		}
-		if err := insertCommentInstanceTx(ctx, tx, workspaceID, distributionID, item.id, item.body, mediaIDs, linkIDs, ts); err != nil {
+		if _, err := insertCommentInstanceTx(ctx, tx, workspaceID, distributionID, item.id, item.body, mediaIDs, linkIDs, ts); err != nil {
 			return err
 		}
 	}

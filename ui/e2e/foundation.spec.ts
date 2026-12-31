@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("setup, login, theme, language, and logout", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Choose your language" })).toBeVisible();
@@ -102,7 +103,7 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: "Save link" }).click();
   await expect(page.getByText("Product page")).toBeVisible();
 
-  await page.getByRole("link", { name: "Content" }).click();
+  await page.getByRole("link", { name: "Content", exact: true }).click();
   await page.getByRole("link", { name: "Create content" }).first().click();
   await page.locator("#content-title").fill("Launch Content");
   await page.locator("#content-caption").fill("Launch caption");
@@ -123,21 +124,51 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.getByRole("button", { name: /Add selected/ }).click();
   await expect(page.getByLabel("Title")).toHaveValue("Launch Content");
   await expect(page.getByLabel("Stage")).toHaveValue("plan");
+  await page.getByLabel("Stage").selectOption("cart");
+  await expect(page.getByLabel("Stage")).toHaveValue("cart");
+
+  await page.getByRole("tab", { name: "Source" }).click();
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await page.locator("#content-comment-body").fill("Universal note");
+  await page.locator(".modal").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Universal note")).toBeVisible();
+
+  await page.getByRole("link", { name: "Tasks" }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  const commentTask = page.locator(".hb-task-row").filter({ hasText: "Universal note" });
+  await expect(commentTask).toBeVisible();
+  await expect(page.locator(".hb-task-row")).toHaveCount(2);
+  await commentTask.getByRole("button", { name: "Mark done" }).click();
+  await page.getByRole("tab", { name: "Done" }).click();
+  await expect(page.locator(".hb-task-row").filter({ hasText: "Universal note" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Content", exact: true }).click();
+  await page.getByRole("tab", { name: "Ready to Post" }).click();
+  await page.getByRole("link", { name: /Launch Content/ }).click();
+  await expect(page.getByLabel("Title")).toHaveValue("Launch Content");
+  await page.getByRole("tab", { name: "Targets" }).click();
+  await page.locator(".hb-target-select").check();
+  await page.getByRole("button", { name: /Bulk post selected/ }).click();
+  await expect(page).toHaveURL(/\/content\/[^/]+\/posting\?targets=/);
+  await expect(page.getByRole("heading", { name: "Posting session" })).toBeVisible();
+  await page.getByLabel(/Caption for/).fill("Session caption");
+  await page.locator("#posting-url").fill("https://social.example/post/1");
+  await page.getByRole("button", { name: /Mark all done/ }).click();
+  await expect(page.getByText(/marked as posted/)).toBeVisible();
+  await page.getByRole("link", { name: "Back to content" }).click();
+  await page.getByRole("tab", { name: "Targets" }).click();
   await page.getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(/\/distributions\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: "Publication record" })).toBeVisible();
+  await expect(page.getByText("https://social.example/post/1")).toBeVisible();
+
+  const originalDistributionURL = page.url();
 
   await page.getByRole("button", { name: "Add comment" }).click();
   await page.locator("#comment-body").fill("Check the product page");
   await page.getByLabel(/Product page/).check();
   await page.getByRole("button", { name: "Save comment" }).click();
   await expect(page.getByText("Check the product page")).toBeVisible();
-
-  await page.getByRole("button", { name: "Mark as published" }).click();
-  await page.locator("#publish-url").fill("https://social.example/post/1");
-  await page.getByRole("button", { name: "Save publication" }).click();
-  await expect(page.getByRole("heading", { name: "Publication record" })).toBeVisible();
-
-  const originalDistributionURL = page.url();
   await page.getByRole("button", { name: "Report issue" }).click();
   await page.getByLabel(/Reason category/).selectOption({ label: "copyright" });
   await page.getByLabel(/Media: pixel.png/).check();

@@ -58,7 +58,7 @@ export type ContentItem = {
 };
 
 import type { ModerationCase } from "./moderation";
-import type { Comment, LinkUsage } from "./publishing";
+import type { Comment, LinkUsage, PublicationRecord } from "./publishing";
 
 export type ContentComment = {
   id: string;
@@ -69,12 +69,28 @@ export type ContentComment = {
   links: LinkUsage[];
 };
 
+export type PostingTarget = {
+  distribution: Distribution;
+  caption: string;
+  media: MediaItem[];
+  comments: Comment[];
+  publication_record?: PublicationRecord;
+};
+
+export type PostingSession = {
+  content_id: string;
+  content_title: string;
+  public_code: string;
+  targets: PostingTarget[];
+};
+
 export type DashboardData = {
   ready: Distribution[];
   scheduled: Distribution[];
   pending_comments: Comment[];
   links_to_check: LinkUsage[];
   open_moderation: ModerationCase[];
+  tasks?: import("./publishing").Task[];
 };
 
 export function mediaAssets(items: MediaItem[]): MediaAsset[] {

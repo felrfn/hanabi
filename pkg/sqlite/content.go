@@ -396,6 +396,29 @@ func (s *Store) MoveContentTargetsToCart(ctx context.Context, workspaceID string
 	defer tx.Rollback()
 	moved := 0
 	for _, contentID := range uniqueStrings(contentIDs) {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id FROM distributions
+			WHERE workspace_id = ? AND content_id = ? AND stage = 'plan'`, workspaceID, contentID)
+		if err != nil {
+			return 0, err
+		}
+		var targetIDs []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return 0, err
+			}
+			targetIDs = append(targetIDs, id)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		_ = rows.Close()
+		if len(targetIDs) == 0 {
+			continue
+		}
 		result, err := tx.ExecContext(ctx, `
 			UPDATE distributions
 			SET stage = 'cart', status = 'queued', updated_at = ?
@@ -406,6 +429,11 @@ func (s *Store) MoveContentTargetsToCart(ctx context.Context, workspaceID string
 		}
 		affected, _ := result.RowsAffected()
 		moved += int(affected)
+		for _, targetID := range targetIDs {
+			if err := upsertPostTaskTx(ctx, tx, workspaceID, targetID, ts); err != nil {
+				return 0, err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
@@ -686,6 +714,52 @@ func (s *Store) LatestPlannedDate(ctx context.Context, accountID string) (*strin
 	return &out, nil
 }
 
+func (s *Store) UpdateDistributionOverrides(ctx context.Context, workspaceID, distributionID string, captionSet bool, caption *string, mediaSet, clearMedia bool, mediaIDs []string, now time.Time) error {
+	ts := now.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.GetContext(ctx, &count, `
+		SELECT COUNT(*) FROM distributions WHERE id = ? AND workspace_id = ?`,
+		distributionID, workspaceID); err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNotFound
+	}
+	if captionSet {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE distributions SET caption_override = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+			caption, ts, distributionID, workspaceID); err != nil {
+			return err
+		}
+	}
+	if clearMedia {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE distributions SET media_overridden = 0, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+			ts, distributionID, workspaceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM distribution_media_items WHERE distribution_id = ?`, distributionID); err != nil {
+			return err
+		}
+	} else if mediaSet {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE distributions SET media_overridden = 1, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+			ts, distributionID, workspaceID); err != nil {
+			return err
+		}
+		if err := replaceListedMediaTx(ctx, tx, "distribution_media_items", "distribution_id", distributionID, mediaIDs); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *Store) UpdateDistribution(ctx context.Context, workspaceID, distributionID string, status *string, stage *string, plannedDateSet bool, plannedDate *string, now time.Time) error {
 	ts := now.UTC().Format(time.RFC3339Nano)
 	sets := make([]string, 0, 4)
@@ -883,4 +957,48 @@ func (s *Store) UpdateWorkspaceOptions(ctx context.Context, workspaceID string, 
 		return err
 	}
 	return requireOneRow(result)
+}
+
+func (s *Store) BulkCreatePublicationRecords(ctx context.Context, workspaceID string, records []models.PublicationRecord, snapshotMediaJSON []string, now time.Time) error {
+	if len(records) == 0 {
+		return nil
+	}
+	ts := now.UTC().Format(time.RFC3339Nano)
+	tx, err := s.Write.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, rec := range records {
+		var distCount int
+		if err := tx.GetContext(ctx, &distCount, `
+			SELECT COUNT(*) FROM distributions WHERE id = ? AND workspace_id = ?`,
+			rec.DistributionID, workspaceID); err != nil {
+			return err
+		}
+		if distCount == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO publication_records
+			(id, distribution_id, published_at, url, note, snapshot_caption, snapshot_media_json, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			rec.ID, rec.DistributionID, rec.PublishedAt, rec.URL, rec.Note, rec.SnapshotCaption, snapshotMediaJSON[i], ts, ts); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE distributions SET status = 'published', stage = 'posted', queue_position = 0, updated_at = ?
+			WHERE id = ? AND workspace_id = ?`, ts, rec.DistributionID, workspaceID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO publication_attempts (id, distribution_id, action, note, created_at)
+			VALUES (?, ?, 'bulk_publish', ?, ?)`, uuid.NewString(), rec.DistributionID, rec.Note, ts); err != nil {
+			return err
+		}
+		if err := closePostTaskTx(ctx, tx, workspaceID, rec.DistributionID, ts); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

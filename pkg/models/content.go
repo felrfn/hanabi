@@ -76,3 +76,18 @@ type DashboardData struct {
 	LinksToCheck    []LinkUsage      `json:"links_to_check"`
 	OpenModeration  []ModerationCase `json:"open_moderation"`
 }
+
+type PostingTarget struct {
+	Distribution      Distribution       `json:"distribution"`
+	Caption           string             `json:"caption"`
+	Media             []MediaItem        `json:"media"`
+	Comments          []Comment          `json:"comments"`
+	PublicationRecord *PublicationRecord `json:"publication_record,omitempty"`
+}
+
+type PostingSession struct {
+	ContentID    string          `json:"content_id"`
+	ContentTitle string          `json:"content_title"`
+	PublicCode   string          `json:"public_code"`
+	Targets      []PostingTarget `json:"targets"`
+}

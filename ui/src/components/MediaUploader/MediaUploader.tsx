@@ -29,6 +29,7 @@ export function MediaUploader({
   const valueRef = useRef(value);
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragActive, setDragActive] = useState(false);
+  const [dragAssetIndex, setDragAssetIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -175,7 +176,26 @@ export function MediaUploader({
       {value.length > 0 && (
         <ul className="hb-upload-list">
           {value.map((asset, index) => (
-            <li key={asset.id} className="hb-upload-list__row">
+            <li
+              key={asset.id}
+              className="hb-upload-list__row hb-upload-list__row--draggable"
+              draggable
+              onDragStart={(event) => {
+                setDragAssetIndex(index);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragAssetIndex === null || dragAssetIndex === index) return;
+                const next = [...value];
+                const [moved] = next.splice(dragAssetIndex, 1);
+                next.splice(index, 0, moved);
+                setDragAssetIndex(null);
+                onChange(next);
+              }}
+              onDragEnd={() => setDragAssetIndex(null)}
+            >
               <div className="hb-upload-list__info">
                 <MediaPreview
                   src={asset.url}

@@ -238,3 +238,51 @@
     background: var(--hb-surface-muted);
   }
 }
+
+.hb-task-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.hb-task-row__main {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hb-task-row__title {
+  font-weight: 600;
+}
+
+.hb-task-type--post {
+  background: var(--hb-surface-muted);
+}
+
+.hb-task-type--comment {
+  background: var(--hb-surface-muted);
+}
+
+.hb-task-type--link {
+  background: var(--hb-surface-muted);
+}
+
+.hb-target-select {
+  height: 18px;
+  width: 18px;
+}
+
+.hb-posting-target__done {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.hb-posting-comments {
+  margin-top: 16px;
+}

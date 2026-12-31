@@ -6,6 +6,7 @@ import {
   faGauge,
   faGear,
   faLink,
+  faListCheck,
   faRightFromBracket,
   faShieldHalved,
   faUserGroup,
@@ -22,6 +23,7 @@ import { useTheme } from "src/core/theme";
 const navItems = [
   { to: "/", key: "nav.dashboard", icon: faGauge, end: true },
   { to: "/content", key: "nav.content", icon: faFileLines },
+  { to: "/tasks", key: "nav.tasks", icon: faListCheck },
   { to: "/calendar", key: "nav.calendar", icon: faCalendarDays },
   { to: "/accounts", key: "nav.accounts", icon: faUserGroup },
   { to: "/links", key: "nav.links", icon: faLink },
@@ -34,6 +36,7 @@ const navItems = [
 const titleByPath: Record<string, string> = {
   "/": "nav.dashboard",
   "/content": "nav.content",
+  "/tasks": "nav.tasks",
   "/calendar": "nav.calendar",
   "/accounts": "nav.accounts",
   "/links": "nav.links",
@@ -60,15 +63,17 @@ export function AppShell() {
       navigate("/login", { replace: true });
     },
   });
-  const titleKey = location.pathname.startsWith("/accounts")
-    ? "nav.accounts"
-    : location.pathname.startsWith("/content")
-      ? "nav.content"
-      : location.pathname.startsWith("/moderation")
-        ? "nav.moderation"
-        : location.pathname.startsWith("/distributions")
-          ? "distribution.title"
-          : (titleByPath[location.pathname] ?? "nav.dashboard");
+  const titleKey = location.pathname.endsWith("/posting")
+    ? "posting.title"
+    : location.pathname.startsWith("/accounts")
+      ? "nav.accounts"
+      : location.pathname.startsWith("/content")
+        ? "nav.content"
+        : location.pathname.startsWith("/moderation")
+          ? "nav.moderation"
+          : location.pathname.startsWith("/distributions")
+            ? "distribution.title"
+            : (titleByPath[location.pathname] ?? "nav.dashboard");
 
   return (
     <div className="hb-shell">

@@ -462,6 +462,9 @@ func (s *Store) CreatePublicationRecord(ctx context.Context, workspaceID string,
 		VALUES (?, ?, 'manual_publish', ?, ?)`, uuid.NewString(), rec.DistributionID, rec.Note, ts); err != nil {
 		return err
 	}
+	if err := closePostTaskTx(ctx, tx, workspaceID, rec.DistributionID, ts); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
