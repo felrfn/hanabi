@@ -54,11 +54,15 @@ describe("SetupPage language", () => {
     expect(screen.getByRole("heading", { name: "Choose your language" })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Workspace name/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("radio", { name: "Bahasa Indonesia" }));
+    const select = screen.getByRole("combobox", { name: "Choose your language" });
+    expect(select.tagName).toBe("SELECT");
+    fireEvent.change(select, { target: { value: "id-ID" } });
     expect(screen.getByRole("heading", { name: "Pilih bahasa" })).toBeInTheDocument();
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("id-ID");
 
-    fireEvent.click(screen.getByRole("button", { name: "Lanjutkan" }));
+    const next = screen.getByRole("button", { name: "Lanjutkan" });
+    expect(next).toHaveTextContent(">");
+    fireEvent.click(next);
     expect(await screen.findByLabelText(/Nama workspace/)).toBeInTheDocument();
   });
 
@@ -66,13 +70,19 @@ describe("SetupPage language", () => {
     stubSetupStatus();
     renderSetup("en-US");
     await screen.findByLabelText(/Workspace name/);
-    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Choose your language" }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Change language" }));
     expect(screen.getByRole("heading", { name: "Choose your language" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Bahasa Indonesia" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Choose your language" }), {
+      target: { value: "id-ID" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Kembali ke setup" }));
     expect(await screen.findByLabelText(/Nama workspace/)).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Selesaikan setup" });
+    expect(submit).toHaveTextContent(">");
   });
 });
 

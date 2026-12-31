@@ -52,6 +52,7 @@ export function SetupPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [languageFirstRun] = useState(() => !hasStoredLocalePreference());
   const [languageStep, setLanguageStep] = useState(languageFirstRun);
+  const [enteredSetup, setEnteredSetup] = useState(!languageFirstRun);
   const [selectedLocale, setSelectedLocale] = useState(locale);
   const [browser, setBrowser] = useState<{
     field: "media_root" | "credential_key_file";
@@ -158,8 +159,12 @@ export function SetupPage() {
   }
 
   if (languageStep) {
+    const connectLabel = intl.formatMessage({ id: "setup.language.title" });
+    const continueLabel = intl.formatMessage({ id: "setup.language.continue" });
+    const backLabel = intl.formatMessage({ id: "setup.language.back" });
     const continueSetup = () => {
       setLocale(selectedLocale);
+      setEnteredSetup(true);
       setLanguageStep(false);
     };
     return (
@@ -167,39 +172,51 @@ export function SetupPage() {
         <section className="hb-card hb-auth-card">
           <h1>{intl.formatMessage({ id: "setup.language.title" })}</h1>
           <p>{intl.formatMessage({ id: "setup.language.description" })}</p>
-          <div
-            className="hb-language-list"
-            role="radiogroup"
-            aria-label={intl.formatMessage({ id: "setup.language.title" })}
-          >
-            {locales.map((item) => (
+          <Form.Group className="hb-language-select" controlId="setup-language">
+            <Form.Label>{connectLabel}</Form.Label>
+            <Form.Select
+              value={selectedLocale}
+              onChange={(event) => {
+                setSelectedLocale(event.target.value);
+                setLocale(event.target.value);
+              }}
+            >
+              {locales.map((item) => (
+                <option
+                  key={item.locale}
+                  value={item.locale}
+                  lang={item.locale}
+                  dir={item.direction}
+                >
+                  {item.name}
+                </option>
+              ))}
+            </Form.Select>
+          </Form.Group>
+          <div className="hb-step-nav">
+            {enteredSetup ? (
               <Button
-                key={item.locale}
                 type="button"
-                role="radio"
-                aria-checked={selectedLocale === item.locale}
-                variant={selectedLocale === item.locale ? "primary" : "outline-secondary"}
-                className="hb-language-option"
-                lang={item.locale}
-                dir={item.direction}
-                onClick={() => {
-                  setSelectedLocale(item.locale);
-                  setLocale(item.locale);
-                }}
+                variant="outline-secondary"
+                className="hb-arrow-button"
+                aria-label={backLabel}
+                title={backLabel}
+                onClick={() => setLanguageStep(false)}
               >
-                {item.name}
+                {"<"}
               </Button>
-            ))}
-          </div>
-          <div className="hb-actions">
-            <Button type="button" onClick={continueSetup}>
-              {intl.formatMessage({ id: "setup.language.continue" })}
-            </Button>
-            {!languageFirstRun && (
-              <Button type="button" variant="secondary" onClick={() => setLanguageStep(false)}>
-                {intl.formatMessage({ id: "setup.language.back" })}
-              </Button>
+            ) : (
+              <span />
             )}
+            <Button
+              type="button"
+              className="hb-arrow-button"
+              aria-label={continueLabel}
+              title={continueLabel}
+              onClick={continueSetup}
+            >
+              {">"}
+            </Button>
           </div>
         </section>
       </main>
@@ -387,23 +404,31 @@ export function SetupPage() {
               </dl>
             </>
           )}
-          <Button type="submit" disabled={mutation.isPending}>
-            {intl.formatMessage({ id: mutation.isPending ? "setup.submitting" : "setup.submit" })}
-          </Button>
+          <div className="hb-step-nav">
+            <Button
+              type="button"
+              variant="outline-secondary"
+              className="hb-arrow-button"
+              aria-label={intl.formatMessage({ id: "setup.language.change" })}
+              title={intl.formatMessage({ id: "setup.language.change" })}
+              onClick={() => {
+                setSelectedLocale(locale);
+                setLanguageStep(true);
+              }}
+            >
+              {"<"}
+            </Button>
+            <Button
+              type="submit"
+              className="hb-arrow-button"
+              aria-label={intl.formatMessage({ id: "setup.submit" })}
+              title={intl.formatMessage({ id: "setup.submit" })}
+              disabled={mutation.isPending}
+            >
+              {">"}
+            </Button>
+          </div>
         </Form>
-        <div className="hb-language-footer">
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            onClick={() => {
-              setSelectedLocale(locale);
-              setLanguageStep(true);
-            }}
-          >
-            {intl.formatMessage({ id: "setup.language.change" })}
-          </Button>
-        </div>
       </section>
       {browser && (
         <PathBrowserModal

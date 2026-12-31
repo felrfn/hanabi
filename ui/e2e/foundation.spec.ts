@@ -4,10 +4,17 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Choose your language" })).toBeVisible();
-  await page.getByRole("radio", { name: "Bahasa Indonesia" }).click();
+  const languageSelect = page.locator("#setup-language");
+  await languageSelect.selectOption("id-ID");
   await expect(page.getByRole("heading", { name: "Pilih bahasa" })).toBeVisible();
-  await page.getByRole("radio", { name: "English (US)" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await languageSelect.selectOption("en-US");
+  const continueButton = page.getByRole("button", { name: "Continue" });
+  await expect(continueButton).toHaveText(">");
+  await continueButton.click();
+  await expect(page.getByRole("heading", { name: "Set up Hanabi" })).toBeVisible();
+  await page.getByRole("button", { name: "Change language" }).click();
+  await expect(page.getByRole("heading", { name: "Choose your language" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to setup" }).click();
   await expect(page.getByRole("heading", { name: "Set up Hanabi" })).toBeVisible();
 
   const mediaInput = page.locator("#setup-media-root");
@@ -27,7 +34,9 @@ test("setup, login, theme, language, and logout", async ({ page }) => {
   await page.locator("#setup-username").fill("admin");
   await page.locator("#setup-password").fill("password123");
   await page.locator("#setup-password-confirm").fill("password123");
-  await page.getByRole("button", { name: "Complete setup" }).click();
+  const completeButton = page.getByRole("button", { name: "Complete setup" });
+  await expect(completeButton).toHaveText(">");
+  await completeButton.click();
 
   await expect(
     page.getByRole("heading", { name: "Save your credential master key" }),
